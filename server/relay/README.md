@@ -31,14 +31,16 @@ ali.rwecho.top {
 ## 客户端连接
 
 ```text
-wss://ali.rwecho.top/agent/v1?deviceId=<id>&role=controller&token=<secret>
-wss://ali.rwecho.top/agent/v1?deviceId=<id>&role=agent&token=<secret>
+wss://ali.rwecho.top/agent/v1?deviceId=<id>&role=controller
+Authorization: Bearer <secret>
+wss://ali.rwecho.top/agent/v1?deviceId=<id>&role=agent
+Authorization: Bearer <secret>
 ```
 
 - `deviceId`：仅允许 `[A-Za-z0-9_-]`，1–64 位。
 - 同一 `deviceId` 只保留一个 controller 和一个 agent；重连会替换旧连接。
 - 最大单帧 1 MiB；心跳 30s，90s 无数据断开。
-- `token` 是共享的 `RELAY_SECRET`，正式版应升级为每设备短期令牌。
+- 优先用 `Authorization: Bearer <RELAY_SECRET>`；为兼容可用 `?token=`，但 URL 可能被代理日志记录。正式版应升级为每设备短期令牌。
 
 ## 健康检查
 

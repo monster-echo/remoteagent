@@ -13,7 +13,7 @@
 
 1. 同局域网 mDNS `_remoteagent._tcp.local` → `wss://<lan-ip>:47821/agent/v1`
 2. 鸿蒙同账号近场 → 分布式软总线（待接）
-3. 跨网段 → `wss://relay.zhongbei.tech/agent/v1`（TLS 1.3）
+3. 跨网段 → `wss://ali.rwecho.top/agent/v1`（TLS 1.3）
 4. 全部不可达 → 标记设备离线
 
 心跳 10s，RTT 取最近 5 次中位数；断线后指数退避 1s → 30s。

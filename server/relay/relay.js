@@ -186,7 +186,8 @@ server.on('upgrade', (req, socket) => {
   if (url.pathname !== '/agent/v1') { httpError(socket, 404, 'not found'); return; }
   const deviceId = url.searchParams.get('deviceId') || '';
   const role = url.searchParams.get('role') || '';
-  const token = url.searchParams.get('token') || '';
+  const auth = req.headers['authorization'] || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7) : (url.searchParams.get('token') || '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(deviceId) || (role !== 'controller' && role !== 'agent') || !safeEqual(token, SECRET)) {
     httpError(socket, 401, 'unauthorized');
     return;
