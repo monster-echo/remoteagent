@@ -514,7 +514,7 @@ export class AgentEngine {
     text += `- 电脑：${task.deviceName}\n`;
     text += `- 完成时间：${Formatters.dateTime(Date.now())}\n`;
     text += `- 端到端加密：${AppConstants.E2EE_CIPHER}（密钥仅存 HUKS）\n`;
-    text += `- 高风险审批：${this.approvalWasUsed(task) ? '已触发 · 生物验证通过' : '未触发'}\n\n`;
+    text += `- 高风险审批：${this.approvalLabel(task)}\n\n`;
     text += '## 步骤\n';
     for (let i = 0; i < task.steps.length; i++) {
       const s = task.steps[i];
@@ -533,8 +533,26 @@ export class AgentEngine {
     } else {
       text += `- ${task.steps[task.steps.length - 1].logText}\n`;
     }
-    text += `\n---\n审批凭证：一次性 · 生物验证通过\n审计记录：本地 SHA-256 哈希链 · ${task.taskId}\n`;
+    text += `\n---\n审批凭证：${this.approvalWasUsed(task) ? '一次性 · 已批准' : '无（高危步骤已跳过）'}\n审计记录：本地 SHA-256 哈希链 · ${task.taskId}\n`;
     return text;
+  }
+
+  private approvalLabel(task: RemoteTask): string {
+    const approval = task.approval;
+    if (approval !== null) {
+      if (approval.status === 'approved') return '已批准';
+      if (approval.status === 'expired') return '已超时 · 自动跳过';
+      if (approval.status === 'rejected') return '已跳过';
+      return '待处理';
+    }
+    // 任务完成后审批对象会被清理，用 L3 步骤的最终状态回填结论
+    for (let i = 0; i < task.steps.length; i++) {
+      const step = task.steps[i];
+      if (step.riskLevel !== 'L3_HIGH') continue;
+      if (step.status === 'done') return '已批准';
+      if (step.status === 'skipped') return '已跳过';
+    }
+    return '未触发';
   }
 
   private approvalWasUsed(task: RemoteTask): boolean {

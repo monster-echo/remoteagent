@@ -702,6 +702,7 @@ struct Index {
         if (this.showSheet === 'plan') {
       PlanSheet({
         task: this.store.task,
+        bioRequired: this.store.settings.bioAuthRequired,
         device: this.store.currentDevice(),
         onConfirm: (taskId: string) => this.confirmPlan(taskId),
         onCancel: () => this.cancelPlan()
@@ -780,7 +781,7 @@ struct Index {
         }
       }
       .width('100%')
-      .padding({ top: 8 })
+      .padding({ top: 44 })
     }
       .align(Alignment.Top)
     .width('100%')

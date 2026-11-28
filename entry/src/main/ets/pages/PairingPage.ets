@@ -392,7 +392,7 @@ struct PairingPage {
         Column({ space: 10 }) {
           InfoLine({ label: '连接模式', value: this.boundDevice!.modeLabel() })
           InfoLine({ label: '设备证书', value: Formatters.shortHash(this.boundDevice!.certificateSerial), mono: true })
-          InfoLine({ label: '公钥指纹', value: Formatters.fingerprint(this.boundDevice!.publicKeyFingerprint), mono: true })
+          InfoLine({ label: '公钥指纹', value: Formatters.shortHash(this.boundDevice!.publicKeyFingerprint), mono: true })
           InfoLine({ label: '授权目录', value: this.deviceDirsText(this.boundDevice!), last: true })
         }
         .width('100%')

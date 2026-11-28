@@ -10,6 +10,7 @@ import { GhostButton, PrimaryButton, RiskPill, StatusDot } from './CommonUi';
 export struct PlanSheet {
   @Param task: RemoteTask | null = null;
   @Param device: PairedDevice | null = null;
+  @Param bioRequired: boolean = true;
   @Param onConfirm: (taskId: string) => void = (_taskId: string) => {};
   @Param onCancel: () => void = () => {};
 
@@ -129,7 +130,7 @@ export struct PlanSheet {
             .width(15)
             .height(15)
             .fillColor($r('app.color.text_secondary'))
-          Text('高危步骤会再次挂起等待生物验证，未授权目录一律拒绝访问')
+          Text(this.bioRequired ? '高危步骤会再次挂起等待生物验证，未授权目录一律拒绝访问' : '高危步骤会再次挂起等待手动确认，未授权目录一律拒绝访问')
             .fontSize(11)
             .lineHeight(17)
             .fontColor($r('app.color.text_secondary'))
