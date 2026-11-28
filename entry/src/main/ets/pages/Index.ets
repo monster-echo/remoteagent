@@ -15,7 +15,6 @@ import { VoiceInputService } from '../services/VoiceInputService';
 import { BrandMark } from '../components/BrandMark';
 import { Chevron, StatusDot } from '../components/CommonUi';
 import { PrivacyConsentDialog } from '../components/PrivacyConsentDialog';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { ArtifactSheet } from '../components/ArtifactSheet';
 import {
   CertificatesSheet,
@@ -48,7 +47,6 @@ struct Index {
   @Local selectedMcpId: string = '';
   @Local artifact: TaskArtifact | null = null;
   @Local showPrivacyPreview: boolean = false;
-  @Local showWipeConfirm: boolean = false;
 
   aboutToAppear(): void {
     this.store.registerApprovalListener(() => {
@@ -260,8 +258,26 @@ struct Index {
     }
   }
 
+  private confirmWipe(): void {
+    this.getUIContext().showAlertDialog({
+      title: '抹除全部本地数据？',
+      message: '将销毁设备证书、BYOK 密钥、任务记录与审计日志，且不可撤销。电脑端文件不受影响。',
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '确认抹除',
+        fontColor: $r('app.color.dot_danger'),
+        action: () => {
+          this.wipeAll();
+        }
+      }
+    });
+  }
+
   private async wipeAll(): Promise<void> {
-    this.showWipeConfirm = false;
     await this.store.wipeAll();
     this.activeTab = 0;
     this.showSheet = '';
@@ -632,7 +648,7 @@ struct Index {
           },
           onOpenAudit: () => this.openAudit(),
           onWipe: () => {
-            this.showWipeConfirm = true;
+            this.confirmWipe();
           },
           onOpenLegal: (docType: string) => this.openLegal(docType),
           onOpenFeedback: () => {
@@ -852,20 +868,7 @@ struct Index {
         .height('100%')
       }
 
-      if (this.showWipeConfirm) {
-        ConfirmDialog({
-          title: '抹除全部本地数据？',
-          message: '将销毁设备证书、BYOK 密钥、任务记录与审计日志，且不可撤销。电脑端文件不受影响。',
-          confirmLabel: '确认抹除',
-          danger: true,
-          onConfirm: () => {
-            this.wipeAll();
-          },
-          onCancel: () => {
-            this.showWipeConfirm = false;
-          }
-        })
-      }
+
 
       Stack()
         .width(1)
