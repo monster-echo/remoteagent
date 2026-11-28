@@ -504,11 +504,11 @@ struct Index {
   bottomTab(index: number, label: string) {
     Column({ space: 3 }) {
       Image(this.tabIcon(index))
-        .width(20)
-        .height(20)
+        .width(24)
+        .height(24)
         .fillColor(this.activeTab === index ? $r('app.color.text_primary') : $r('app.color.text_muted'))
       Text(label)
-        .fontSize(10)
+        .fontSize(11)
         .fontWeight(this.activeTab === index ? FontWeight.Medium : FontWeight.Normal)
         .fontColor(this.activeTab === index ? $r('app.color.text_primary') : $r('app.color.text_muted'))
     }

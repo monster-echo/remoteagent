@@ -140,39 +140,18 @@ export struct CapabilitiesView {
       .constraintSize({ maxWidth: Layout.contentMax(this.breakpoint) })
 
       Column() {
-        Row({ space: 8 }) {
-          Image($r('app.media.ic_search'))
-            .width(16)
-            .height(16)
-            .fillColor($r('app.color.text_muted'))
-          TextInput({ text: this.query, placeholder: '搜索工作流或 MCP 能力' })
-            .layoutWeight(1)
-            .height(34)
-            .padding(0)
-            .fontSize(14)
-            .fontColor($r('app.color.text_primary'))
-            .placeholderColor($r('app.color.text_muted'))
-            .placeholderFont({ size: 14 })
-            .backgroundColor(Color.Transparent)
-            .onChange((value: string) => {
-              this.query = value;
-            })
-          if (this.query.length > 0) {
-            Image($r('app.media.ic_close'))
-              .width(14)
-              .height(14)
-              .fillColor($r('app.color.text_muted'))
-              .accessibilityText('清除搜索')
-              .onClick(() => {
-                this.query = '';
-              })
-          }
-        }
-        .width('100%')
-        .height(36)
-        .padding({ left: 12, right: 12 })
-        .borderRadius(18)
-        .backgroundColor($r('app.color.fill_subtle'))
+        Search({ value: this.query, placeholder: '搜索工作流或 MCP 能力' })
+          .width('100%')
+          .height(40)
+          .borderRadius(20)
+          .backgroundColor($r('app.color.fill_subtle'))
+          .placeholderFont({ size: 14 })
+          .textFont({ size: 14 })
+          .fontColor($r('app.color.text_primary'))
+          .placeholderColor($r('app.color.text_muted'))
+          .onChange((value: string) => {
+            this.query = value;
+          })
 
         SegmentedControl({
           options: ['常用工作流', 'MCP 权限沙箱'],

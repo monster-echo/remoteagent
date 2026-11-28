@@ -25,7 +25,7 @@ export struct PrivacyConsentDialog {
               .fontSize(17)
               .fontWeight(FontWeight.Bold)
               .fontColor($r('app.color.text_primary'))
-            Text('隐私优先的跨端 AI 遥控工作台')
+            Text('把任务交给你的电脑')
               .fontSize(12)
               .fontColor($r('app.color.text_secondary'))
           }

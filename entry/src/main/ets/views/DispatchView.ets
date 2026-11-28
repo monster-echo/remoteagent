@@ -233,7 +233,7 @@ export struct DispatchView {
     if (this.store.isDemoMode()) {
       Row({ space: 6 }) {
         StatusDot({ tone: 'muted' })
-        Text('当前为演示电脑与演示任务，可在「设置 > 设备证书」中吊销')
+        Text('演示数据 · 可在设置中吊销')
           .fontSize(10)
           .fontColor($r('app.color.text_muted'))
           .maxLines(2)
@@ -370,7 +370,7 @@ export struct DispatchView {
         .edgeEffect(EdgeEffect.Spring)
 
         Composer({
-          placeholder: '输入目标，AI 拆解步骤后由电脑执行…',
+          placeholder: '描述任务，电脑端执行…',
           onSend: (text: string) => this.onDispatchPrompt(text)
         })
           .width('100%')
@@ -413,7 +413,7 @@ export struct DispatchView {
 
       Column() {
         Composer({
-          placeholder: '输入指令，或轻触麦克风说话…',
+          placeholder: '描述任务，电脑端执行…',
           onSend: (text: string) => this.onDispatchPrompt(text)
         })
       }

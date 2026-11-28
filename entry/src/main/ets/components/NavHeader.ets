@@ -45,7 +45,7 @@ export struct TabHeader {
       this.trailing()
     }
     .width('100%')
-    .height(52)
+    .height(56)
     .padding({ left: 16, right: 16 })
     .alignItems(VerticalAlign.Center)
   }

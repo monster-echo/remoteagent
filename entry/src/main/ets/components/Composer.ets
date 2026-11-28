@@ -9,7 +9,7 @@ import { VoiceInputService } from '../services/VoiceInputService';
  */
 @ComponentV2
 export struct Composer {
-  @Param placeholder: string = '输入指令，或轻触麦克风说话…';
+  @Param placeholder: string = '描述任务，电脑端执行…';
   @Param onSend: (text: string) => void = (_text: string) => {};
   @Local text: string = '';
   @Local listening: boolean = false;
@@ -98,7 +98,7 @@ export struct Composer {
         if (message === 'mic_denied') {
           this.toast('需要麦克风权限才能语音派活，可在系统设置中开启');
         } else if (message === 'unsupported') {
-          this.toast('当前设备不支持端侧语音识别，请直接输入指令');
+          this.toast('当前设备不支持语音识别，请直接输入');
         } else {
           this.toast('语音识别失败，请重试或直接输入');
         }

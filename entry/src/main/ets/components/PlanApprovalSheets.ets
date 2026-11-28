@@ -46,7 +46,7 @@ export struct PlanSheet {
             .width(13)
             .height(13)
             .fillColor($r('app.color.text_secondary'))
-          Text('计划由 AI 生成，只有你确认后电脑端才会执行')
+          Text('计划确认后，电脑端才会执行')
             .fontSize(10)
             .fontColor($r('app.color.text_muted'))
             .layoutWeight(1)
