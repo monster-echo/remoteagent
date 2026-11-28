@@ -1,0 +1,5 @@
+# RemoteAgent release obfuscation rules.
+# 保留入口 Ability / Form / Backup 与反射使用的模型字段。
+-keep-global-name
+-keep-property-name
+-keep-file-name

@@ -1,0 +1,12 @@
+{
+  "src": [
+    "pages/Index",
+    "pages/TaskDetailPage",
+    "pages/TaskHistoryPage",
+    "pages/PairingPage",
+    "pages/ProStorePage",
+    "pages/ModelConfigPage",
+    "pages/AuditLogPage",
+    "pages/LegalDocPage"
+  ]
+}

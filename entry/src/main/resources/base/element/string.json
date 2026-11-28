@@ -1,0 +1,32 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "RemoteAgent 随手派鸿蒙主控端核心模块"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "随手派主入口：语音派活、任务盯盘与高危审批"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "随手派"
+    },
+    {
+      "name": "reason_microphone",
+      "value": "用于按住说话派发远程任务，音频仅在端侧实时转写，不上传、不留存"
+    },
+    {
+      "name": "reason_biometric",
+      "value": "用于电脑端执行删除文件等高危操作前的本人身份校验"
+    },
+    {
+      "name": "widget_dispatch_name",
+      "value": "随手派 · 一键派活"
+    },
+    {
+      "name": "widget_dispatch_desc",
+      "value": "桌面查看受控电脑状态，一键派发高频任务"
+    }
+  ]
+}

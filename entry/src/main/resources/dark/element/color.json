@@ -1,0 +1,100 @@
+{
+  "color": [
+    {
+      "name": "start_window_background",
+      "value": "#09090B"
+    },
+    {
+      "name": "bg_canvas",
+      "value": "#09090B"
+    },
+    {
+      "name": "bg_surface",
+      "value": "#121215"
+    },
+    {
+      "name": "bg_elevated",
+      "value": "#18181B"
+    },
+    {
+      "name": "action_primary_bg",
+      "value": "#FAFAFA"
+    },
+    {
+      "name": "action_primary_fg",
+      "value": "#09090B"
+    },
+    {
+      "name": "text_primary",
+      "value": "#FAFAFA"
+    },
+    {
+      "name": "text_secondary",
+      "value": "#A1A1AA"
+    },
+    {
+      "name": "text_muted",
+      "value": "#52525B"
+    },
+    {
+      "name": "border_subtle",
+      "value": "#27272A"
+    },
+    {
+      "name": "divider",
+      "value": "#27272A"
+    },
+    {
+      "name": "fill_subtle",
+      "value": "#12FFFFFF"
+    },
+    {
+      "name": "fill_strong",
+      "value": "#1FFFFFFF"
+    },
+    {
+      "name": "dot_online",
+      "value": "#10B981"
+    },
+    {
+      "name": "dot_warning",
+      "value": "#F59E0B"
+    },
+    {
+      "name": "dot_danger",
+      "value": "#EF4444"
+    },
+    {
+      "name": "overlay_scrim",
+      "value": "#99000000"
+    },
+    {
+      "name": "bar_glass",
+      "value": "#F218181B"
+    },
+    {
+      "name": "toast_bg",
+      "value": "#F2FAFAFA"
+    },
+    {
+      "name": "toast_fg",
+      "value": "#09090B"
+    },
+    {
+      "name": "danger_soft",
+      "value": "#26EF4444"
+    },
+    {
+      "name": "warning_soft",
+      "value": "#26F59E0B"
+    },
+    {
+      "name": "online_soft",
+      "value": "#2610B981"
+    },
+    {
+      "name": "on_danger_fg",
+      "value": "#FFFFFF"
+    }
+  ]
+}
