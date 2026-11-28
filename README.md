@@ -142,9 +142,29 @@ hdc -t <device> shell "aa start -a EntryAbility -b tech.zhongbei.remoteagent"
 
 ---
 
-## 7. 已知边界（V1.0）
+## 7. 中继服务
 
-- `remoteagentd` 电脑端守护进程与云中继服务不在本仓库；本工程以端侧演示引擎保证主控端闭环可验收。
+本仓库新增了 `server/relay`：一个无第三方依赖的 WSS 中继，只按 `deviceId` 配对 controller / agent 并转发密文帧，不解析任务内容、不落盘、不记录 payload。
+
+已部署入口：
+
+```text
+wss://ali.rwecho.top/agent/v1?deviceId=<id>&role=controller|agent
+Authorization: Bearer <RELAY_SECRET>
+```
+
+健康检查：
+
+```bash
+curl https://ali.rwecho.top/agent/health
+# {"ok":true,"rooms":0,"now":...}
+```
+
+`RELAY_SECRET` 只保存在服务器的 `~/workspace/infras/etc/remoteagent/relay.env`（权限 600），不写入仓库；HarmonyOS 客户端还需要接入 relay 连接层，当前仓库仍以端侧演示引擎验收 UI 闭环。
+
+## 8. 已知边界（V1.0）
+
+- `remoteagentd` 电脑端守护进程仍不在本仓库；中继服务已在 `server/relay` 提供，但主控端 WebSocket 连接层尚未接入。
 - Intents Kit 正式意图注册、Push Kit 推送桥接、手表 Wear Engine 需要 AGC 应用权限与服务端配合，当前提供演示入口与协议占位。
 - IAP 商品 ID 需在 AGC 创建同名的自动续期订阅商品；客户端仅解码 JWS 做本地展示，正式版必须由服务端验签并接入 AGC 订阅通知。
 - 定时任务为 Pro 权益入口，Cron 执行内核随守护进程迭代。
