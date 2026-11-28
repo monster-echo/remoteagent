@@ -764,6 +764,7 @@ struct Index {
         }
       }
       .width('100%')
+      .padding({ top: 8 })
     }
       .align(Alignment.Top)
     .width('100%')
@@ -788,6 +789,37 @@ struct Index {
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .backgroundColor($r('app.color.bg_canvas'))
+  }
+
+  @Builder
+  privacyPreviewSheet() {
+    PrivacyConsentDialog({
+      onAccept: () => {
+        this.showPrivacyPreview = false;
+        this.toast('已完成合规授权预览');
+      },
+      onDecline: () => {
+        this.showPrivacyPreview = false;
+      },
+      onOpenDoc: (docType: string) => {
+        this.showPrivacyPreview = false;
+        this.openLegal(docType);
+      }
+    })
+  }
+
+  @Builder
+  privacyGateSheet() {
+    PrivacyConsentDialog({
+      onAccept: () => {
+        this.store.acceptPrivacyPolicy();
+      },
+      onDecline: () => {
+        const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
+        context.terminateSelf();
+      },
+      onOpenDoc: (docType: string) => this.openLegal(docType)
+    })
   }
 
   build() {
@@ -820,22 +852,6 @@ struct Index {
         .height('100%')
       }
 
-      if (this.showPrivacyPreview && this.store.privacyAccepted) {
-        PrivacyConsentDialog({
-          onAccept: () => {
-            this.showPrivacyPreview = false;
-            this.toast('已完成合规授权预览');
-          },
-          onDecline: () => {
-            this.showPrivacyPreview = false;
-          },
-          onOpenDoc: (docType: string) => {
-            this.showPrivacyPreview = false;
-            this.openLegal(docType);
-          }
-        })
-      }
-
       if (this.showWipeConfirm) {
         ConfirmDialog({
           title: '抹除全部本地数据？',
@@ -851,18 +867,29 @@ struct Index {
         })
       }
 
-      if (this.store.initialized && !this.store.privacyAccepted) {
-        PrivacyConsentDialog({
-          onAccept: () => {
-            this.store.acceptPrivacyPolicy();
-          },
-          onDecline: () => {
-            const context = this.getUIContext().getHostContext() as common.UIAbilityContext;
-            context.terminateSelf();
-          },
-          onOpenDoc: (docType: string) => this.openLegal(docType)
+      Stack()
+        .width(1)
+        .height(1)
+        .opacity(0)
+        .bindSheet(this.showPrivacyPreview && this.store.privacyAccepted, this.privacyPreviewSheet(), {
+          height: '86%',
+          dragBar: true,
+          showClose: false,
+          preferType: SheetType.BOTTOM,
+          backgroundColor: $r('app.color.bg_surface')
         })
-      }
+      Stack()
+        .width(1)
+        .height(1)
+        .opacity(0)
+        .bindSheet(this.store.initialized && !this.store.privacyAccepted, this.privacyGateSheet(), {
+          height: '86%',
+          dragBar: true,
+          showClose: false,
+          preferType: SheetType.BOTTOM,
+          backgroundColor: $r('app.color.bg_surface')
+        })
+
     }
     .width('100%')
     .height('100%')
@@ -877,5 +904,6 @@ struct Index {
         this.showSheet = '';
       }
     })
+
   }
 }

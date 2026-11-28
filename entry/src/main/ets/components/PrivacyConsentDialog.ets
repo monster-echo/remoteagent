@@ -8,15 +8,8 @@ export struct PrivacyConsentDialog {
   @Param onOpenDoc: (docType: string) => void = (_docType: string) => {};
 
   build() {
-    Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor($r('app.color.overlay_scrim'))
-        .backdropBlur(10)
-
-      Scroll() {
-        Column() {
+    Scroll() {
+      Column() {
           Column({ space: 16 }) {
             Row({ space: 10 }) {
           BrandMark({ markSize: 38 })
@@ -99,23 +92,13 @@ export struct PrivacyConsentDialog {
         }
             .width('100%')
           }
-          .width('90%')
-          .constraintSize({ maxWidth: 460 })
-          .padding(22)
-          .borderRadius(22)
-          .backgroundColor($r('app.color.bg_surface'))
-          .border({ width: 0.5, color: $r('app.color.border_subtle') })
-        }
-        .width('100%')
-        .padding({ top: 16, bottom: 16 })
-        .justifyContent(FlexAlign.Center)
+          .width('100%')
+        
       }
-      .align(Alignment.Top)
       .width('100%')
-      .height('100%')
-      .scrollBar(BarState.Off)
+      .padding({ left: 20, right: 20, top: 24, bottom: 24 })
     }
     .width('100%')
-    .height('100%')
+    .scrollBar(BarState.Off)
   }
 }
