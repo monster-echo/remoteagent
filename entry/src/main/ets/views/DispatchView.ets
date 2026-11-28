@@ -45,7 +45,7 @@ export struct DispatchView {
 
   private deviceMeta(): string {
     const dev = this.store.currentDevice();
-    if (dev === null) return '未配对';
+    if (dev === null) return '';
     if (!dev.isOnline()) return '离线';
     return `${dev.modeLabel()} · ${Formatters.rtt(dev.rttMs)}`;
   }
@@ -67,12 +67,14 @@ export struct DispatchView {
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .constraintSize({ maxWidth: this.breakpoint === 'sm' ? 76 : 108 })
-      Text(this.deviceMeta())
-        .fontSize(11)
-        .fontColor($r('app.color.text_secondary'))
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: this.breakpoint === 'sm' ? 66 : 100 })
+      if (this.deviceMeta().length > 0) {
+        Text(this.deviceMeta())
+          .fontSize(11)
+          .fontColor($r('app.color.text_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: this.breakpoint === 'sm' ? 66 : 100 })
+      }
     }
     .height(32)
     .padding({ left: 11, right: 11 })
