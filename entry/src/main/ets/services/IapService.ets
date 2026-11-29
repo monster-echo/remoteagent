@@ -77,7 +77,7 @@ export const DEFAULT_IAP_PRODUCTS: IapProductDisplay[] = [
     priceText: '¥24',
     originalPriceText: '',
     badge: '灵活按月',
-    description: '无限任务 · 5 台电脑 · 全套 MCP · 优先体验新能力'
+    description: '多台电脑 · 自动化 · 优先支持'
   },
   {
     productId: AppConstants.IAP_PRO_YEARLY,
@@ -86,7 +86,7 @@ export const DEFAULT_IAP_PRODUCTS: IapProductDisplay[] = [
     priceText: '¥138',
     originalPriceText: '¥288',
     badge: '主推 · 省 52%',
-    description: '同月度全部权益，年付更省 · 优先体验新能力'
+    description: '同月度全部权益，年付更省'
   }
 ];
 

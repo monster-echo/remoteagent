@@ -123,7 +123,7 @@ struct ProStorePage {
             .fontSize(18)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
-          Text(this.store.isPro ? '权益已绑定当前华为账号' : '无限派活 · 五台电脑 · 全套 MCP')
+          Text(this.store.isPro ? '权益已绑定当前华为账号' : '多台电脑 · 自动化 · 优先支持')
             .fontSize(11)
             .fontColor($r('app.color.text_secondary'))
         }
@@ -271,9 +271,8 @@ struct ProStorePage {
 
           Column() {
             this.benefitRow('绑定电脑数量', '1 台', '5 台', '公司电脑 + 家中电脑同时在线')
-            this.benefitRow('官方模型每日任务', '5 次', '无限次', 'BYOK / Ollama 不限次且永久免费')
-            this.benefitRow('自动化任务', '运行 / 暂停', '已支持', '由电脑端 DeepSeek Harness Schedule 管理')
-            this.benefitRow('MCP 扩展与产物回传', '基础', '全套', '产物与高清截图加密回传，单文件额度以任务页提示为准')
+            this.benefitRow('自动化任务', '可运行 / 暂停', '可运行 / 暂停', '由电脑端 DeepSeek Harness Schedule 管理')
+            this.benefitRow('支持优先级', '标准', '优先', '问题反馈与版本适配优先处理')
             Column() {
               Row({ space: 10 }) {
                 Text('端到端加密 / 沙箱 / 审批 / 急停')

@@ -119,10 +119,6 @@ struct Index {
     this.push('pages/ProStorePage');
   }
 
-  private openModel(): void {
-    this.push('pages/ModelConfigPage');
-  }
-
   private openAudit(): void {
     this.push('pages/AuditLogPage');
   }
@@ -582,7 +578,6 @@ struct Index {
         SettingsView({
           breakpoint: this.store.currentBreakpoint,
           onOpenPro: () => this.openPro(),
-          onOpenModel: () => this.openModel(),
           onOpenCerts: () => {
             this.showSheet = 'certs';
           },

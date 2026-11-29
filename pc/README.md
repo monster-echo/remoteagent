@@ -6,7 +6,7 @@
 
 1. 安装最新版 **DeepSeek Harness**（macOS / Windows）。
 2. 解压 `RemoteAgent-Connect-1.0.0.zip`。
-3. 运行 `install-macos.command`（macOS）或 `install-windows.ps1`（Windows）。
+3. 运行 `install-macos.command`（macOS）或 `powershell -ExecutionPolicy Bypass -File install-windows.ps1`（Windows）。
 4. 打开 DSH：**Settings → Plugins → Add plugin**，选择脚本输出的目录。
 5. 启用「随手派 RemoteAgent」。插件会自动打开 `http://127.0.0.1:47821/`，显示 6 位配对码和二维码。
 6. 手机 App 扫码；首次配对后电脑端会记住设备令牌，之后 DSH 启动自动连接中继。

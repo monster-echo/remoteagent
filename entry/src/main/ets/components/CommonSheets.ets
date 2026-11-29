@@ -212,7 +212,7 @@ export struct CertificatesSheet {
   build() {
     Column({ space: 14 }) {
       SheetTitle({
-        title: '设备证书',
+        title: '已配对电脑',
         subtitle: '设备令牌 SHA-256 指纹；移除为单方面即时生效'
       })
 

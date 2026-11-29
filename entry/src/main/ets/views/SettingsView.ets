@@ -11,7 +11,6 @@ import { TabHeader } from '../components/NavHeader';
 export struct SettingsView {
   @Param breakpoint: BreakpointType = 'sm';
   @Param onOpenPro: () => void = () => {};
-  @Param onOpenModel: () => void = () => {};
   @Param onOpenCerts: () => void = () => {};
   @Param onOpenPermissions: () => void = () => {};
   @Param onPreviewPrivacy: () => void = () => {};

@@ -33,7 +33,7 @@ export struct PrivacyConsentDialog {
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
 
-          Text('1. 所有指令与产物均使用 AES-256-GCM 端到端加密，云中继只转发密文，不存储任务正文、文件与截图。')
+          Text('1. 指令、工具参数与执行结果使用 AES-256-GCM 端到端加密；云中继只转发密文，不存储任务正文与文件。')
             .fontSize(13)
             .lineHeight(20)
             .fontColor($r('app.color.text_secondary'))
@@ -43,7 +43,7 @@ export struct PrivacyConsentDialog {
             .lineHeight(20)
             .fontColor($r('app.color.text_secondary'))
 
-          Text('3. 设备私钥与 BYOK API Key 仅存于鸿蒙 HUKS 硬件加密区，不会明文落盘或上传。')
+          Text('3. 设备令牌与配对密钥仅存于鸿蒙 HUKS 硬件加密区，不会明文落盘或上传。')
             .fontSize(13)
             .lineHeight(20)
             .fontColor($r('app.color.text_secondary'))
