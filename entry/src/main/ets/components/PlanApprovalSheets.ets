@@ -241,9 +241,25 @@ export struct ApprovalSheet {
     }
   }
 
+  private toolLabel(): string {
+    if (this.approval === null) return '执行操作';
+    const name = this.approval.toolName.toLowerCase();
+    if (name === 'bash' || name === 'shell' || name === 'exec' || name === 'terminal') return '执行终端命令';
+    if (name === 'write' || name === 'edit' || name === 'apply_patch') return '修改工作区文件';
+    if (name === 'read') return '读取工作区文件';
+    return this.approval.toolName;
+  }
+
   private countdown(): string {
     if (this.approval === null) return '00:00';
-    return Formatters.clock(this.approval.remainingSec);
+    return this.countdownLabel(this.approval.remainingSec);
+  }
+
+  private countdownLabel(seconds: number): string {
+    const safe = Math.max(0, seconds);
+    const minutes = Math.floor(safe / 60);
+    const rest = safe % 60;
+    return `${minutes}分${rest < 10 ? '0' : ''}${rest}秒`;
   }
 
   private resultText(): string {
@@ -275,38 +291,40 @@ export struct ApprovalSheet {
       if (this.approval !== null && this.task !== null) {
         Row({ space: 8 }) {
           StatusDot({ tone: this.approval.status === 'pending' ? 'warning' : 'online', pulsing: this.approval.status === 'pending' })
-          Text('安全审批')
+          Text('操作审批')
             .fontSize(20)
             .fontWeight(FontWeight.Bold)
             .fontColor($r('app.color.text_primary'))
           Blank()
           if (this.approval.status === 'pending') {
-            Text(this.countdown())
-              .fontSize(13)
-              .fontColor($r('app.color.text_secondary'))
+            Text(`${this.countdown()}后失效`)
+              .fontSize(11)
+              .fontColor($r('app.color.text_muted'))
           }
         }
         .width('100%')
 
         Column({ space: 4 }) {
-          Text(this.approval.title)
+          Text(this.toolLabel())
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
-          Text(`${this.approval.riskLabel()} · ${this.approval.deviceName} · 沙箱路径校验通过`)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          Text(`${this.approval.riskLabel()} · ${this.approval.deviceName} · 路径校验：已通过`)
             .fontSize(11)
             .fontColor($r('app.color.text_secondary'))
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
 
-        Column({ space: 4 }) {
+        Column({ space: 6 }) {
           Row() {
-            Text('命令审计')
+            Text('待执行命令')
               .fontSize(10)
               .fontColor($r('app.color.text_muted'))
             Blank()
-            Text(`hash ${Formatters.shortHash(this.approval.commandHash)}`)
+            Text('单次授权')
               .fontSize(10)
               .fontColor($r('app.color.text_muted'))
           }
@@ -320,7 +338,7 @@ export struct ApprovalSheet {
               .width('100%')
               .textAlign(TextAlign.Start)
           }
-      .align(Alignment.Top)
+          .align(Alignment.Top)
           .width('100%')
           .height(96)
           .scrollBar(BarState.Off)
@@ -334,11 +352,11 @@ export struct ApprovalSheet {
 
         Column({ space: 2 }) {
           Row() {
-            Text(`受影响目标 ${this.approval.targets.length} 项`)
+            Text(this.approval.targets.length === 0 ? '影响范围：未确认' : `影响范围：${this.approval.targets.length} 个目标`)
               .fontSize(11)
               .fontColor($r('app.color.text_secondary'))
             Blank()
-            Text('单次授权 · 仅对该命令生效')
+            Text('仅对当前命令生效')
               .fontSize(10)
               .fontColor($r('app.color.text_muted'))
           }
@@ -362,60 +380,41 @@ export struct ApprovalSheet {
 
         if (this.approval.status === 'pending') {
           Column({ space: 10 }) {
-            Stack({ alignContent: Alignment.Center }) {
-              Circle()
-                .width(72)
-                .height(72)
-                .fill(Color.Transparent)
-                .stroke($r('app.color.text_primary'))
-                .strokeWidth(1.5)
-                .opacity(0.32)
-              Button({ type: ButtonType.Circle }) {
-                Image($r('app.media.ic_fingerprint'))
-                  .width(30)
-                  .height(30)
-                  .fillColor($r('app.color.text_primary'))
-              }
-              .width(58)
-              .height(58)
-              .backgroundColor($r('app.color.bg_elevated'))
-              .border({ width: 0.8, color: $r('app.color.border_subtle') })
-              .accessibilityText('验证并批准高危操作')
-              .onClick(() => {
+            PrimaryButton({
+              label: this.verifying ? '正在验证…' : (this.bioRequired ? '验证并允许执行' : '允许本次执行'),
+              busy: this.verifying,
+              onTap: () => {
                 this.approve();
-              })
-              if (this.verifying) {
-                LoadingProgress()
-                  .width(72)
-                  .height(72)
-                  .color($r('app.color.text_primary'))
               }
-            }
-            .width(72)
-            .height(72)
-
-            Text(this.verifying ? '正在验证本人身份…' :
-              (this.bioRequired ? '轻触指纹 / 人脸批准' : '点击上方按钮批准执行'))
-              .fontSize(12)
-              .fontColor($r('app.color.text_secondary'))
+            })
+            Text(this.bioRequired ? '将通过系统指纹或人脸确认你的身份' : '仅对当前命令生效，不会记住此授权')
+              .fontSize(11)
+              .fontColor($r('app.color.text_muted'))
+              .width('100%')
+              .textAlign(TextAlign.Center)
           }
           .width('100%')
-          .padding({ top: 2, bottom: 2 })
 
           Row({ space: 10 }) {
             GhostButton({
-              label: '跳过步骤',
+              label: '跳过此步',
               onTap: () => {
                 if (this.approval !== null) this.onSkip(this.approval.approvalId);
               }
             })
             GhostButton({
-              label: '急停任务',
+              label: '终止任务',
               danger: true,
               onTap: () => this.onAbort()
             })
           }
           .width('100%')
+
+          Text('关闭面板不会自动拒绝；请选择跳过或终止')
+            .fontSize(10)
+            .fontColor($r('app.color.text_muted'))
+            .width('100%')
+            .textAlign(TextAlign.Center)
         } else {
           Column({ space: 6 }) {
             Text(this.resultText())

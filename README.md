@@ -213,3 +213,8 @@ RemoteAgent/
 
 - 客服 / 隐私 / 商务：`hello@zhongbei.tech`
 - 版本：`Version 1.0.0 · 粤ICP备2026058800号-1A`
+
+
+## UI 评审
+
+见 [docs/ui-review-chatgpt.md](docs/ui-review-chatgpt.md)。

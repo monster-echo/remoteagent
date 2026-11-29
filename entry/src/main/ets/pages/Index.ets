@@ -488,22 +488,6 @@ struct Index {
       .backgroundColor($r('app.color.bg_surface'))
       .border({ width: { top: 0.5 }, color: $r('app.color.border_subtle') })
 
-      Row() {
-        Row()
-          .width(134)
-          .height(5)
-          .borderRadius(2.5)
-          .backgroundColor($r('app.color.text_muted'))
-          .opacity(0.55)
-      }
-      .width('100%')
-      .height(Layout.HOME_BAR_HEIGHT)
-      .backgroundColor($r('app.color.bg_surface'))
-      .justifyContent(FlexAlign.Center)
-      .accessibilityText('打开小艺意图')
-      .onClick(() => {
-        this.showSheet = 'xiaoyi';
-      })
     }
     .width('100%')
   }
@@ -627,7 +611,7 @@ struct Index {
 
   private sheetHeight(): number {
     const h = this.store.windowHeightVp;
-    if (this.showSheet === 'approval') return Math.min(760, Math.max(520, h * 0.9));
+    if (this.showSheet === 'approval') return Math.min(660, Math.max(440, h * 0.72));
     if (this.showSheet === 'artifact') return Math.min(680, Math.max(440, h * 0.8));
     if (this.showSheet === 'feedback') return Math.min(460, Math.max(360, h * 0.6));
     if (this.showSheet === 'devices' || this.showSheet === 'certs' || this.showSheet === 'mcp' ||
@@ -821,7 +805,7 @@ struct Index {
         .height(1)
         .opacity(0)
         .bindSheet(this.store.initialized && !this.store.privacyAccepted, this.privacyGateSheet(), {
-          height: '86%',
+          height: '62%',
           dragBar: true,
           showClose: false,
           preferType: SheetType.BOTTOM,

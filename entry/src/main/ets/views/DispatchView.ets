@@ -43,7 +43,9 @@ export struct DispatchView {
   private deviceMeta(): string {
     if (this.store.devices.length === 0) return '';
     if (this.store.bridgeState === 'online') {
-      return this.store.bridgeLatency > 0 ? `中继 · ${this.store.bridgeLatency}ms` : '中继在线';
+      const ready = this.store.bridgeHello.pluginVersion.length > 0;
+      const latency = this.store.bridgeLatency > 0 ? ` · ${this.store.bridgeLatency}ms` : '';
+      return ready ? `电脑在线${latency}` : `加密中继${latency}`;
     }
     if (this.store.bridgeState === 'connecting') return '连接中…';
     if (this.store.bridgeState === 'offline') return '重连中…';
@@ -82,13 +84,13 @@ export struct DispatchView {
         .fontColor($r('app.color.text_primary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: this.breakpoint === 'sm' ? 82 : 120 })
+        .constraintSize({ maxWidth: this.breakpoint === 'sm' ? 76 : 120 })
       Text(this.deviceMeta())
         .fontSize(11)
         .fontColor($r('app.color.text_secondary'))
         .maxLines(1)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .constraintSize({ maxWidth: this.breakpoint === 'sm' ? 72 : 110 })
+        .constraintSize({ maxWidth: this.breakpoint === 'sm' ? 100 : 128 })
     }
     .height(32)
     .padding({ left: 11, right: 11 })
@@ -132,50 +134,51 @@ export struct DispatchView {
   }
 
   @Builder
-  quickRow(prompt: string, title: string, meta: string, icon: Resource) {
-    Row({ space: 12 }) {
+  quickChip(prompt: string, title: string, icon: Resource) {
+    Row({ space: 6 }) {
       Image(icon)
-        .width(17)
-        .height(17)
+        .width(13)
+        .height(13)
         .fillColor($r('app.color.text_secondary'))
-      Column({ space: 2 }) {
-        Text(title)
-          .fontSize(14)
-          .fontWeight(FontWeight.Medium)
-          .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-        Text(meta)
-          .fontSize(10)
-          .fontColor($r('app.color.text_muted'))
-          .maxLines(1)
-      }
-      .alignItems(HorizontalAlign.Start)
-      .layoutWeight(1)
-      Chevron()
+      Text(title)
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary'))
+        .maxLines(1)
     }
-    .width('100%')
-    .height(56)
-    .padding({ left: 16, right: 12 })
-    .borderRadius(16)
+    .height(34)
+    .padding({ left: 12, right: 12 })
+    .borderRadius(17)
     .backgroundColor($r('app.color.bg_surface'))
     .border({ width: 0.5, color: $r('app.color.border_subtle') })
     .onClick(() => this.onDispatchPrompt(prompt))
+    .accessibilityText(title)
   }
 
   @Builder
   quickArea() {
-    Column({ space: 8 }) {
-      Text('常用指令')
-        .fontSize(12)
+    Column({ space: 7 }) {
+      Text('快捷指令')
+        .fontSize(11)
         .fontColor($r('app.color.text_muted'))
         .width('100%')
-        .padding({ left: 4, bottom: 2 })
-      this.quickRow('检查当前项目，运行测试，并把失败原因告诉我。', '检查项目并跑测试', '只读 + 终端', $r('app.media.ic_terminal'))
-      this.quickRow('总结最近的代码改动，列出风险和下一步建议。', '总结最近改动', '只读', $r('app.media.ic_file'))
-      this.quickRow('修复当前构建错误，修改后重新构建验证。', '修复构建错误', '会修改文件', $r('app.media.ic_grid'))
+        .padding({ left: 4 })
+      Scroll() {
+        Row({ space: 8 }) {
+          this.quickChip('检查当前项目，运行测试，并把失败原因告诉我。', '跑测试', $r('app.media.ic_terminal'))
+          this.quickChip('总结最近的代码改动，列出风险和下一步建议。', '总结改动', $r('app.media.ic_file'))
+          this.quickChip('修复当前构建错误，修改后重新构建验证。', '修复构建', $r('app.media.ic_grid'))
+        }
+        .padding({ left: 1, right: 12 })
+      }
+      .width('100%')
+      .height(36)
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
     }
     .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -507,8 +510,6 @@ export struct DispatchView {
 
         TabHeader({
           title: '工作台',
-          encrypting: this.store.bridgeState === 'online',
-          onLock: () => this.onOpenE2ee()
         }) {
           this.devicePill()
         }

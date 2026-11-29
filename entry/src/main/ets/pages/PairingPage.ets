@@ -10,6 +10,34 @@ import { Formatters } from '../common/Formatters';
 import { PrimaryButton, StatusDot } from '../components/CommonUi';
 import { DetailHeader } from '../components/NavHeader';
 
+@ComponentV2
+struct ConnectionCheckRow {
+  @Param label: string = '';
+  @Param value: string = '';
+  @Param tone: string = 'online';
+
+  build() {
+    Row({ space: 8 }) {
+      Row()
+        .width(7)
+        .height(7)
+        .borderRadius(4)
+        .backgroundColor(this.tone === 'online' ? $r('app.color.dot_online') : $r('app.color.dot_warning'))
+      Text(this.label)
+        .fontSize(12)
+        .fontColor($r('app.color.text_secondary'))
+      Blank()
+      Text(this.value)
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.text_primary'))
+    }
+    .width('100%')
+    .height(32)
+  }
+}
+
+
 /** Connect a real DeepSeek Harness PC through the RemoteAgent relay. */
 @Entry
 @ComponentV2
@@ -276,7 +304,8 @@ struct PairingPage {
     Column({ space: 14 }) {
       Row({ space: 10 }) {
         StatusDot({ tone: 'online' })
-        Text('已连接')
+        Text(this.store.bridgeState === 'online' && this.store.bridgeHello.pluginVersion.length > 0 ? '连接成功' :
+          (this.store.bridgeState === 'online' ? '正在确认电脑…' : '已保存配对'))
           .fontSize(18)
           .fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_primary'))
@@ -287,13 +316,38 @@ struct PairingPage {
         .fontSize(14)
         .fontColor($r('app.color.text_primary'))
         .width('100%')
-      Text(this.store.bridgeState === 'online' ? '中继在线 · 可以开始派活' : '已保存凭证，正在建立加密连接…')
+      Text(this.store.bridgeState === 'online' ?
+        (this.store.bridgeHello.pluginVersion.length > 0 ? '电脑在线 · 可以开始派活' : '加密通道已建立 · 正在确认 DSH') :
+        '已保存凭证，正在建立加密连接…')
         .fontSize(12)
         .fontColor($r('app.color.text_secondary'))
         .width('100%')
 
+      Column() {
+        ConnectionCheckRow({ label: '设备配对', value: '已完成', tone: 'online' })
+        ConnectionCheckRow({
+          label: '加密通道',
+          value: this.store.bridgeState === 'online' ? '已建立' : '建立中',
+          tone: this.store.bridgeState === 'online' ? 'online' : 'warning'
+        })
+        ConnectionCheckRow({
+          label: 'DeepSeek Harness',
+          value: this.store.bridgeHello.pluginVersion.length > 0 ? '已就绪' : '确认中',
+          tone: this.store.bridgeHello.pluginVersion.length > 0 ? 'online' : 'warning'
+        })
+        ConnectionCheckRow({
+          label: '连接质量',
+          value: this.store.bridgeLatency > 0 ? `${this.store.bridgeLatency} ms` : '检测中',
+          tone: this.store.bridgeLatency > 0 ? 'online' : 'warning'
+        })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12 })
+      .borderRadius(12)
+      .backgroundColor($r('app.color.bg_elevated'))
+
       PrimaryButton({
-        label: '开始使用',
+        label: '进入工作台',
         onTap: () => this.getUIContext().getRouter().back()
       })
     }

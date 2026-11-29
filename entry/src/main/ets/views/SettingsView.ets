@@ -41,7 +41,7 @@ export struct SettingsView {
   }
 
   private bridgeLabel(): string {
-    if (this.store.bridgeState === 'online') return '中继在线';
+    if (this.store.bridgeState === 'online') return '电脑在线';
     if (this.store.bridgeState === 'connecting') return '连接中';
     if (this.store.bridgeState === 'offline') return '重连中';
     if (this.store.bridgeState === 'error') return '需重新配对';
@@ -54,12 +54,18 @@ export struct SettingsView {
       title: '随手派 Pro',
       subtitle: '更多电脑 · 自动化 · 优先支持',
       value: this.store.proLabel(),
+      last: true,
       onTap: () => this.onOpenPro()
     })
+  }
+
+  @Builder
+  deviceRows() {
     ListRow({
       title: '电脑连接',
-      subtitle: this.store.bridgeHello.dshVersion.length > 0 ?
-        `DeepSeek Harness ${this.store.bridgeHello.dshVersion}` : 'DeepSeek Harness · 中继加密',
+      subtitle: this.store.bridgeState === 'online' ?
+        `DeepSeek Harness · ${this.store.bridgeLatency > 0 ? `${this.store.bridgeLatency}ms` : '插件已连接'}` :
+        'DeepSeek Harness · 等待连接',
       value: this.bridgeLabel(),
       onTap: () => this.onReconnect()
     })
@@ -184,8 +190,6 @@ export struct SettingsView {
       Column() {
         TabHeader({
           title: '设置',
-          encrypting: false,
-          onLock: () => this.onOpenE2ee()
         })
       }
       .width('100%')
@@ -193,11 +197,14 @@ export struct SettingsView {
 
       Scroll() {
         Column({ space: 2 }) {
-          this.proBanner()
-
-          SectionHeader({ title: '会员与服务', inset: 4 })
+          SectionHeader({ title: '会员', inset: 4 })
           GroupCard() {
             this.membershipRows()
+          }
+
+          SectionHeader({ title: '设备与连接', inset: 4 })
+          GroupCard() {
+            this.deviceRows()
           }
 
           SectionHeader({ title: '通用', inset: 4 })

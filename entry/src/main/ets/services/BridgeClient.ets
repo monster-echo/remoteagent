@@ -421,6 +421,8 @@ export class BridgeClient {
 
   private startPing(): void {
     this.stopPing();
+    this.pingSentAt = Date.now();
+    this.send({ t: 'ping', ts: this.pingSentAt });
     this.pingTimer = setInterval(() => {
       this.pingSentAt = Date.now();
       this.send({ t: 'ping', ts: this.pingSentAt });

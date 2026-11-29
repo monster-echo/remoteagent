@@ -33,36 +33,40 @@ export struct PrivacyConsentDialog {
             .fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.text_primary'))
 
-          Text('1. 指令、工具参数与执行结果使用 AES-256-GCM 端到端加密；云中继只转发密文，不存储任务正文与文件。')
+          Text('1. 任务只发送给你自己的电脑；手机与电脑之间使用端到端加密，中继只转发密文。')
             .fontSize(13)
             .lineHeight(20)
             .fontColor($r('app.color.text_secondary'))
 
-          Text('2. 麦克风仅在按住语音派活时调用，音频端侧实时转写、即刻销毁；相机仅用于扫码配对。')
+          Text('2. 麦克风仅在你按住说话时使用，相机仅用于扫码配对；不读取通讯录、相册或位置。')
             .fontSize(13)
             .lineHeight(20)
             .fontColor($r('app.color.text_secondary'))
 
-          Text('3. 设备令牌与配对密钥仅存于鸿蒙 HUKS 硬件加密区，不会明文落盘或上传。')
+          Text('3. 设备令牌与配对密钥保存在系统安全区，不上传、不明文落盘。')
             .fontSize(13)
             .lineHeight(20)
             .fontColor($r('app.color.text_secondary'))
 
-          Text() {
-            Span('点击阅读并同意 ')
-            Span('《用户协议》')
-              .fontColor($r('app.color.text_primary'))
+          Row({ space: 4 }) {
+            Text('继续即表示你已阅读并同意')
+              .fontSize(12)
+              .fontColor($r('app.color.text_muted'))
+            Text('《用户协议》')
+              .fontSize(12)
               .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
               .onClick(() => this.onOpenDoc('agreement'))
-            Span(' 与 ')
-            Span('《隐私政策》')
-              .fontColor($r('app.color.text_primary'))
+            Text('与')
+              .fontSize(12)
+              .fontColor($r('app.color.text_muted'))
+            Text('《隐私政策》')
+              .fontSize(12)
               .fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.text_primary'))
               .onClick(() => this.onOpenDoc('privacy'))
           }
-          .fontSize(13)
-          .lineHeight(20)
-          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
         }
         .width('100%')
         .padding(14)
@@ -71,7 +75,7 @@ export struct PrivacyConsentDialog {
         .alignItems(HorizontalAlign.Start)
 
         Row({ space: 12 }) {
-          Button('不同意并退出')
+          Button('退出')
             .layoutWeight(1)
             .height(44)
             .fontSize(14)

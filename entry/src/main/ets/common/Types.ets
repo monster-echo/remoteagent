@@ -305,6 +305,7 @@ export class RiskApprovalRequest {
   @Trace riskCategory: ApprovalRiskCategory = 'file_delete';
   @Trace title: string = '';
   @Trace summary: string = '';
+  @Trace toolName: string = '';
   @Trace targets: string[] = [];
   @Trace commandText: string = '';
   @Trace commandHash: string = '';
@@ -322,6 +323,7 @@ export class RiskApprovalRequest {
     req.deviceName = device.deviceName;
     req.riskCategory = category;
     req.title = step.title;
+    req.toolName = step.toolName;
     req.summary = step.summary.length > 0 ? step.summary : step.title;
     req.targets = step.targets;
     req.commandText = step.commandText;

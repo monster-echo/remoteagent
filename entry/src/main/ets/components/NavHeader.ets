@@ -2,8 +2,6 @@
 @ComponentV2
 export struct TabHeader {
   @Param title: string = '';
-  @Param encrypting: boolean = false;
-  @Param onLock: () => void = () => {};
   @BuilderParam trailing: () => void = this.emptyTrailing;
 
   @Builder
@@ -19,24 +17,6 @@ export struct TabHeader {
           .fontColor($r('app.color.text_primary'))
           .letterSpacing(-0.4)
 
-        Button({ type: ButtonType.Circle }) {
-          Image($r('app.media.ic_lock'))
-            .width(14)
-            .height(14)
-            .fillColor($r('app.color.text_secondary'))
-        }
-        .width(32)
-        .height(32)
-        .backgroundColor(Color.Transparent)
-        .accessibilityText('端到端加密说明')
-        .opacity(this.encrypting ? 0.45 : 1)
-        .animation({
-          duration: 1200,
-          curve: Curve.EaseInOut,
-          iterations: -1,
-          playMode: PlayMode.Alternate
-        })
-        .onClick(() => this.onLock())
       }
       .alignItems(VerticalAlign.Center)
 

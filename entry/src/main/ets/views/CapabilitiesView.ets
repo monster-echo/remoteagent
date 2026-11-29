@@ -291,8 +291,6 @@ export struct CapabilitiesView {
     Column() {
       TabHeader({
         title: '工作区',
-        encrypting: this.store.bridgeState === 'online',
-        onLock: () => this.onOpenE2ee()
       }) {
       }
 
