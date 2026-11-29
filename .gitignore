@@ -36,3 +36,7 @@ store-assets/
 
 # Local screenshots
 docs/screenshots/
+
+# generated release artifacts
+release/
+pc/dsh-remoteagent/node_modules/

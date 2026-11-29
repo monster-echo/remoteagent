@@ -137,15 +137,6 @@ export struct TaskStreamCard {
             .fontColor($r('app.color.text_secondary'))
 
           if (this.isLive()) {
-            Button('快照')
-              .height(30)
-              .fontSize(11)
-              .fontColor($r('app.color.text_primary'))
-              .backgroundColor($r('app.color.fill_subtle'))
-              .borderRadius(13)
-              .padding({ left: 10, right: 10 })
-              .onClick(() => this.onSnapshot())
-
             Button() {
               Row({ space: 5 }) {
                 StatusDot({ tone: 'danger' })
@@ -160,15 +151,6 @@ export struct TaskStreamCard {
             .backgroundColor($r('app.color.danger_soft'))
             .borderRadius(13)
             .onClick(() => this.onKill())
-          } else if (this.task.status === 'awaiting_plan_confirm') {
-            Button('查看计划')
-              .height(30)
-              .fontSize(11)
-              .fontColor($r('app.color.text_primary'))
-              .backgroundColor($r('app.color.fill_subtle'))
-              .borderRadius(13)
-              .padding({ left: 12, right: 12 })
-              .onClick(() => this.onOpenPlan())
           } else {
             Button(this.task.status === 'completed' ? '完成' : '关闭')
               .height(30)
@@ -205,28 +187,6 @@ export struct TaskStreamCard {
       }
       .width('100%')
 
-      if (this.task.status === 'awaiting_plan_confirm') {
-        Row({ space: 8 }) {
-          StatusDot({ tone: 'warning' })
-          Text('执行计划待确认，电脑端尚未动手')
-            .fontSize(12)
-            .fontColor($r('app.color.text_secondary'))
-            .layoutWeight(1)
-          Button('查看计划')
-            .height(28)
-            .fontSize(12)
-            .fontColor($r('app.color.action_primary_fg'))
-            .backgroundColor($r('app.color.action_primary_bg'))
-            .borderRadius(14)
-            .padding({ left: 12, right: 12 })
-            .onClick(() => this.onOpenPlan())
-        }
-        .width('100%')
-        .padding(10)
-        .borderRadius(12)
-        .backgroundColor($r('app.color.warning_soft'))
-      }
-
       if (this.lastArtifact() !== null) {
         Row({ space: 8 }) {
           Image($r('app.media.ic_file'))
@@ -251,7 +211,7 @@ export struct TaskStreamCard {
 
       Row({ space: 6 }) {
         Text(this.task.status === 'completed' ? '查看完整日志与产物' :
-          (this.task.status === 'stopped' ? '查看审计与中断记录' : '查看计划、实时日志与产物'))
+          (this.task.status === 'stopped' ? '查看审计与中断记录' : '查看步骤、实时日志与结果'))
           .fontSize(12)
           .fontColor($r('app.color.text_secondary'))
         Chevron()

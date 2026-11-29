@@ -22,7 +22,7 @@ export struct SettingsView {
   @Param onOpenFeedback: () => void = () => {};
   @Param onOpenE2ee: () => void = () => {};
   @Param onOpenPairing: () => void = () => {};
-  @Param onRestoreDemo: () => void = () => {};
+  @Param onReconnect: () => void = () => {};
   @Local store: AppStore = AppStore.getInstance();
 
   private themeLabel(): string {
@@ -38,32 +38,41 @@ export struct SettingsView {
   }
 
   private certLabel(): string {
-    return `${this.store.devices.length} 台已签发`;
+    return this.store.devices.length > 0 ? `${this.store.devices.length} 台已配对` : '未配对';
+  }
+
+  private bridgeLabel(): string {
+    if (this.store.bridgeState === 'online') return '中继在线';
+    if (this.store.bridgeState === 'connecting') return '连接中';
+    if (this.store.bridgeState === 'offline') return '重连中';
+    if (this.store.bridgeState === 'error') return '需重新配对';
+    return '未连接';
   }
 
   @Builder
   membershipRows() {
     ListRow({
       title: '随手派 Pro',
-      subtitle: '无限任务 · 5 台电脑 · 全套 MCP',
+      subtitle: '更多电脑 · 自动化 · 优先支持',
       value: this.store.proLabel(),
       onTap: () => this.onOpenPro()
     })
     ListRow({
-      title: '模型引擎',
-      subtitle: this.store.modelKeyConfigured() ? 'BYOK 密钥已存入 HUKS' : '官方额度 / 自带 API Key',
-      value: this.store.modelLabel(),
-      onTap: () => this.onOpenModel()
+      title: '电脑连接',
+      subtitle: this.store.bridgeHello.dshVersion.length > 0 ?
+        `DeepSeek Harness ${this.store.bridgeHello.dshVersion}` : 'DeepSeek Harness · 中继加密',
+      value: this.bridgeLabel(),
+      onTap: () => this.onReconnect()
     })
     ListRow({
-      title: '设备证书管理',
-      subtitle: 'Ed25519 指纹 · 单方面吊销即时生效',
+      title: '已配对电脑',
+      subtitle: '设备令牌存于 HUKS · 可单方面移除',
       value: this.certLabel(),
       onTap: () => this.onOpenCerts()
     })
     ListRow({
-      title: '扫码配对',
-      subtitle: '30 秒完成 ECDH 协商与双端安全码核对',
+      title: '连接新电脑',
+      subtitle: '扫描电脑端控制台二维码，端到端加密',
       value: '',
       last: true,
       onTap: () => this.onOpenPairing()
@@ -90,12 +99,12 @@ export struct SettingsView {
       value: this.store.settings.bioAuthRequired,
       onChange: (value: boolean) => this.store.setBioAuthRequired(value)
     })
-    ToggleRow({
-      title: '低风险任务免确认',
-      subtitle: 'L1/L2 计划生成后直接执行；L3 始终审批',
-      value: this.store.settings.autoApproveLowRisk,
+    ListRow({
+      title: '端到端加密',
+      subtitle: 'AES-256-GCM · 密钥仅存手机与电脑',
+      value: this.store.bridgeState === 'online' ? '已启用' : '待连接',
       last: true,
-      onChange: (value: boolean) => this.store.setAutoApproveLowRisk(value)
+      onTap: () => this.onOpenE2ee()
     })
   }
 
@@ -116,7 +125,7 @@ export struct SettingsView {
     ListRow({
       title: '导出本地备份',
       subtitle: this.store.settings.lastBackupAt > 0 ?
-        `上次导出 ${Formatters.relative(this.store.settings.lastBackupAt)}` : '配置 + 设备证书，HUKS 加密',
+        `上次导出 ${Formatters.relative(this.store.settings.lastBackupAt)}` : '配置 + 设备令牌，HUKS 加密',
       value: '.rabak',
       onTap: () => this.onExportBackup()
     })
@@ -128,7 +137,7 @@ export struct SettingsView {
     })
     ListRow({
       title: '抹除全部本地数据',
-      subtitle: '销毁证书、密钥与任务记录，不可撤销',
+      subtitle: '销毁设备令牌、密钥与任务记录，不可撤销',
       danger: true,
       last: true,
       onTap: () => this.onWipe()
@@ -162,19 +171,10 @@ export struct SettingsView {
       value: '',
       onTap: () => this.onOpenFeedback()
     })
-    if (this.store.devices.length === 0) {
-      ListRow({
-        title: '恢复演示数据',
-        subtitle: '重新加载演示电脑与示例任务，便于体验完整流程',
-        value: '',
-        onTap: () => this.onRestoreDemo()
-      })
-    }
     ListRow({
       title: '运行模式',
-      subtitle: this.store.devices.length === 0 ? '尚未配对电脑' :
-        (this.store.isDemoMode() ? '端侧演示引擎（真实电脑请部署 remoteagentd）' : '已连接远程守护进程'),
-      value: this.store.devices.length === 0 ? '未配对' : (this.store.isDemoMode() ? '演示' : '已配对'),
+      subtitle: '手机只发任务与审批；电脑端 DSH 在工作区内执行',
+      value: this.store.bridgeState === 'online' ? '远程已连接' : '等待连接',
       last: true,
       showChevron: false
     })
@@ -259,7 +259,7 @@ export struct SettingsView {
           .fontSize(14)
           .fontWeight(FontWeight.Bold)
           .fontColor($r('app.color.text_primary'))
-        Text(this.store.isPro ? '五台电脑 · 无限任务 · 全套 MCP' : '¥24/月 或 ¥138/年 · 安全能力永久免费')
+        Text(this.store.isPro ? '更多电脑 · 自动化 · 优先支持' : '¥24/月 或 ¥138/年 · 核心遥控能力免费')
           .fontSize(11)
           .fontColor($r('app.color.text_secondary'))
       }

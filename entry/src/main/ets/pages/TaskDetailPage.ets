@@ -31,6 +31,7 @@ struct TaskDetailPage {
     const taskId = params !== undefined && params.taskId !== undefined ? params.taskId : '';
     if (taskId.length > 0) {
       this.task = this.store.findTask(taskId);
+      this.store.requestHistory(taskId);
     } else {
       this.task = this.store.task;
     }
@@ -56,7 +57,7 @@ struct TaskDetailPage {
   private abort(): void {
     if (this.task === null) return;
     const ok = this.store.abortTask();
-    this.toast(ok ? '已触发急停，子进程已终止' : '任务已结束');
+    this.toast(ok ? '已发送急停指令，DSH 正在取消' : '任务已结束');
   }
 
   private openArtifact(artifact: TaskArtifact): void {
@@ -171,23 +172,8 @@ struct TaskDetailPage {
 
         if (this.task!.status === 'running' || this.task!.status === 'awaiting_risk_approval') {
           Row({ space: 10 }) {
-            Button('请求桌面快照')
-              .layoutWeight(1)
-              .height(38)
-              .fontSize(13)
-              .fontColor($r('app.color.text_primary'))
-              .backgroundColor($r('app.color.fill_subtle'))
-              .borderRadius(19)
-              .onClick(() => {
-                const artifact = this.store.requestSnapshot();
-                if (artifact === null) {
-                  this.toast('任务未在运行');
-                } else {
-                  this.openArtifact(artifact);
-                }
-              })
             Button('一键急停')
-              .layoutWeight(1)
+              .width('100%')
               .height(38)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
@@ -369,8 +355,31 @@ struct TaskDetailPage {
   artifactTab() {
     if (this.task !== null) {
       Column({ space: 10 }) {
+        if (this.task!.reportSummary.length > 0) {
+          Column({ space: 6 }) {
+            Text('执行结果')
+              .fontSize(11)
+              .fontColor($r('app.color.text_secondary'))
+              .width('100%')
+            Text(this.task!.reportSummary)
+              .fontSize(13)
+              .lineHeight(21)
+              .fontColor($r('app.color.text_primary'))
+              .width('100%')
+              .maxLines(40)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+          .width('100%')
+          .padding(14)
+          .borderRadius(14)
+          .backgroundColor($r('app.color.bg_surface'))
+          .border({ width: 0.5, color: $r('app.color.border_subtle') })
+          .alignItems(HorizontalAlign.Start)
+        }
         if (this.task!.artifacts.length === 0) {
-          EmptyHint({ title: '还没有产物', desc: '任务完成后，报告与截图会加密封装回传' })
+          if (this.task!.reportSummary.length === 0) {
+            EmptyHint({ title: '还没有执行结果', desc: '会话完成后，模型回答与产物会显示在这里' })
+          }
         } else {
           ForEach(this.task!.artifacts, (artifact: TaskArtifact) => {
             Row({ space: 10 }) {
@@ -464,7 +473,7 @@ struct TaskDetailPage {
             }
 
             SegmentedControl({
-              options: ['计划', '日志', '产物'],
+              options: ['步骤', '日志', '结果'],
               selected: this.segment,
               onSelect: (index: number) => {
                 this.segment = index;

@@ -23,7 +23,7 @@ function empty(): string[] {
 /**
  * 内置 8 条高频工作流。
  *
- * 步骤时长刻意保持 0.6–1.5s：这是端侧演示引擎的节奏，真实守护进程会按 Planner 结果回填
+ * 步骤时长仅用于旧版模板说明；真实进度由 DSH 工具事件回填
  * plannedMs；UI 只读模型的 durationMs，不感知来源。
  */
 export const WORKFLOW_CATALOG: WorkflowTemplate[] = [

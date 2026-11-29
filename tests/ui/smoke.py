@@ -23,7 +23,7 @@ TARGET = os.environ.get('HDC_TARGET', '127.0.0.1:5555')
 BUNDLE = 'tech.zhongbei.remoteagent'
 ABILITY = 'EntryAbility'
 HAP = os.environ.get('HAP', 'entry/build/default/outputs/default/entry-default-unsigned.hap')
-EXPECTED = ['派活', '能力', '设置']
+EXPECTED = ['工作台', '工作区', '设置']
 PRIVACY = '同意并继续'
 ONBOARDING = []
 

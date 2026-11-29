@@ -82,7 +82,7 @@ export class LiveViewService {
     const done = state.status === 'completed';
     const stopped = state.status === 'stopped' || state.status === 'failed';
     const title = waiting ? `待审批 · ${state.title}` :
-      (done ? `已完成 · ${state.title}` : (stopped ? `已急停 · ${state.title}` : state.title));
+      (done ? `已完成 · ${state.title}` : (stopped ? `已中断 · ${state.title}` : state.title));
     const contentText = waiting ? `请确认：${state.stepTitle}` :
       (done ? '任务已完成，点击查看产物' : (stopped ? '任务已终止，已保留审计日志' : `正在执行：${state.stepTitle}`));
     const safeProgress = Math.max(0, Math.min(100, state.progress));

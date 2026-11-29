@@ -1,0 +1,8 @@
+- insert:
+    - id: remoteagent-bridge
+      name: '@zhongbei/dsh-remoteagent'
+      config:
+        relayUrl: 'wss://ali.rwecho.top/agent/v1'
+        panelPort: 47821
+        autoOpenPanel: true
+        approvalMode: 'high-risk'

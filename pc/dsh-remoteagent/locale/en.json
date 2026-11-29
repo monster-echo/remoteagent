@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "RemoteAgent for DeepSeek Harness",
+    "description": "Pair this PC with the RemoteAgent phone app. Start real DSH sessions in your workspaces, see live progress, and approve risky tool calls from your phone.",
+    "detail": "docs/DETAIL.md"
+  }
+}

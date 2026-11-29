@@ -35,8 +35,8 @@ export class AppConstants {
   static readonly MODEL_OLLAMA_NAME: string = 'Ollama · 本地端侧';
 
   static readonly E2EE_CIPHER: string = 'AES-256-GCM';
-  static readonly E2EE_SIGN_ALG: string = 'Ed25519 (HUKS)';
-  static readonly E2EE_KEX: string = 'X25519 · HKDF-SHA256';
+  static readonly E2EE_SIGN_ALG: string = 'AES-256-GCM';
+  static readonly E2EE_KEX: string = '一次性配对密钥 · 不经过中继';
 
   static readonly PLACEHOLDER_HOME: string = '~/Downloads';
 }

@@ -1,12 +1,15 @@
 import { common } from '@kit.AbilityKit';
+import { util } from '@kit.ArkTS';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AppConstants, BreakpointType } from '../common/Constants';
+import { DshAutomation, DshSession, DshWorkspace } from '../common/DshTypes';
 import { Formatters } from '../common/Formatters';
 import { findEngine } from '../common/ModelCatalog';
 import {
   AppSettings,
   AppSettingsSnapshot,
+  ApprovalRiskCategory,
   AuditCategory,
   AuditRecord,
   DeviceSnapshot,
@@ -20,12 +23,13 @@ import {
   RiskApprovalRequest,
   RiskLevel,
   TaskArtifact,
+  TaskStatus,
   TaskStep,
   ThemeMode,
   WorkflowTemplate
 } from '../common/Types';
 import { findWorkflow, WORKFLOW_CATALOG } from '../common/WorkflowCatalog';
-import { AgentEngine, AgentHost } from './AgentEngine';
+import { BridgeApproval, BridgeClient, BridgeHello, BridgeListener, BridgeMessage, BridgeState, BridgeStep } from './BridgeClient';
 import { CryptoVault } from './CryptoVault';
 import { LiveViewService, LiveViewState } from './LiveViewService';
 import { ParsedPairing, PairingService } from './PairingService';
@@ -46,6 +50,34 @@ export type ApprovalListener = () => void;
 export type DispatchIntentListener = (templateId: string) => void;
 export type TaskRouteListener = (taskId: string) => void;
 
+interface StepRisk {
+  level: RiskLevel;
+  reason: string;
+}
+
+interface ToolArguments {
+  command?: string;
+  description?: string;
+  path?: string;
+  query?: string;
+}
+
+function commandSummary(raw: string): string {
+  const text = (raw || '').trim();
+  if (text.length === 0) return '';
+  try {
+    const parsed = JSON.parse(text) as ToolArguments;
+    if (parsed.command && parsed.command.length > 0) return parsed.command;
+    if (parsed.path && parsed.path.length > 0) return parsed.path;
+    if (parsed.query && parsed.query.length > 0) return parsed.query;
+    if (parsed.description && parsed.description.length > 0) return parsed.description;
+    return '';
+  } catch (_e) {
+    // truncated or non-JSON argument; fall back to the raw text
+  }
+  return text;
+}
+
 interface BackupPayload {
   app: string;
   version: number;
@@ -61,15 +93,15 @@ interface BackupPayload {
  * 应用级唯一状态中心（@ObservedV2）：负责持久化、设备/任务/MCP/审计状态、
  * 设置联动（主题、实况窗、服务卡片）、IAP 权益与系统级唤醒回调。
  *
- * 页面只读 store，动作经过 store 的方法进入 AgentEngine；不要让页面直接改 model。
+ * 页面只读 store，动作经过 store 的方法进入 BridgeClient；不要让页面直接改 model。
  */
 @ObservedV2
-export class AppStore implements AgentHost {
+export class AppStore implements BridgeListener {
   private static instance: AppStore | null = null;
 
   private db: RemoteDatabase = new RemoteDatabase();
   private context: common.UIAbilityContext | null = null;
-  private engineInstance: AgentEngine | null = null;
+  private bridgeInstance: BridgeClient | null = null;
   private auditQueue: Promise<void> = Promise.resolve();
   private initFailed: boolean = false;
   private approvalListener: ApprovalListener | null = null;
@@ -84,6 +116,20 @@ export class AppStore implements AgentHost {
   @Trace devices: PairedDevice[] = [];
   @Trace currentDeviceId: string = '';
   @Trace mcpTools: McpTool[] = [];
+  @Trace workspaces: DshWorkspace[] = [];
+  @Trace sessions: DshSession[] = [];
+  @Trace automations: DshAutomation[] = [];
+  @Trace currentWorkspaceId: string = '';
+  @Trace bridgeState: BridgeState = 'idle';
+  @Trace bridgeMessage: string = '';
+  @Trace bridgeLatency: number = 0;
+  @Trace bridgeHello: BridgeHello = {
+    deviceName: '',
+    platform: 'macos',
+    dshVersion: '',
+    pluginVersion: '',
+    approvalMode: 'high-risk'
+  };
   @Trace task: RemoteTask | null = null;
   @Trace history: RemoteTask[] = [];
   @Trace auditLogs: AuditRecord[] = [];
@@ -99,11 +145,11 @@ export class AppStore implements AgentHost {
     return AppStore.instance;
   }
 
-  private engine(): AgentEngine {
-    if (this.engineInstance === null) {
-      this.engineInstance = new AgentEngine(this);
+  private bridge(): BridgeClient {
+    if (this.bridgeInstance === null) {
+      this.bridgeInstance = new BridgeClient(this);
     }
-    return this.engineInstance;
+    return this.bridgeInstance;
   }
 
   async init(context: common.UIAbilityContext): Promise<void> {
@@ -128,10 +174,7 @@ export class AppStore implements AgentHost {
       this.sanitizeHistory();
       this.refreshEntitlement();
       this.currentDeviceId = this.pickDefaultDeviceId();
-      if (this.privacyAccepted) {
-        await this.seedDemoIfNeeded();
-        this.currentDeviceId = this.pickDefaultDeviceId();
-      }
+      this.purgeDemoData();
       this.initialized = true;
       this.initFailed = false;
       this.publishWidget();
@@ -143,15 +186,44 @@ export class AppStore implements AgentHost {
       this.initialized = true;
       hilog.error(0x0001, TAG, 'init failed: %{public}s', e instanceof Error ? e.message : String(e));
     }
+    if (this.privacyAccepted) this.connectBridge();
   }
 
   async acceptPrivacyPolicy(): Promise<void> {
     this.privacyAccepted = true;
     this.settings.privacyAccepted = true;
-    await this.seedDemoIfNeeded();
     this.currentDeviceId = this.pickDefaultDeviceId();
     await this.db.saveSettings(this.settings);
     this.publishWidget();
+    if (this.currentDevice() !== null) this.connectBridge();
+  }
+
+  /** Removes pre-1.0 demo devices/tasks when a real app starts. */
+  private purgeDemoData(): void {
+    let dirty = false;
+    const realDevices: PairedDevice[] = [];
+    for (let i = 0; i < this.devices.length; i++) {
+      const legacy = this.devices[i].bridgeTokenCipher.length === 0;
+      if (this.devices[i].isDemo || legacy) dirty = true;
+      else realDevices.push(this.devices[i]);
+    }
+    if (dirty) {
+      this.devices = realDevices;
+      if (this.currentDeviceId.length > 0 && this.findDevice(this.currentDeviceId) === null) {
+        this.currentDeviceId = this.pickDefaultDeviceId();
+      }
+      this.db.saveDevices(this.devices).catch(() => {});
+    }
+    const cleanHistory: RemoteTask[] = [];
+    for (let i = 0; i < this.history.length; i++) {
+      if (this.history[i].isDemo || this.findDevice(this.history[i].deviceId) === null) {
+        this.db.deleteTask(this.history[i].taskId).catch(() => {});
+        dirty = true;
+      } else {
+        cleanHistory.push(this.history[i]);
+      }
+    }
+    if (dirty) this.history = cleanHistory;
   }
 
   // ------------------------------------------------------------ listeners
@@ -215,70 +287,24 @@ export class AppStore implements AgentHost {
     }
   }
 
-  // ------------------------------------------------------------ AgentHost
-
-  hostDevice(): PairedDevice | null {
-    return this.currentDevice();
-  }
-
-  hostSettings(): AppSettings {
-    return this.settings;
-  }
-
-  hostIsPro(): boolean {
-    return this.isPro;
-  }
-
-  hostTask(): RemoteTask | null {
-    return this.task;
-  }
-
-  hostSetTask(task: RemoteTask | null): void {
-    this.task = task;
-  }
-
-  hostPersistTask(task: RemoteTask): void {
-    this.db.saveTask(task).catch((e: Error) => {
-      hilog.warn(0x0001, TAG, 'persist task failed: %{public}s', e.message);
-    });
-    if (!task.isLive()) {
-      this.upsertHistory(task);
-    }
-  }
-
-  hostAddAudit(category: AuditCategory, title: string, detail: string, risk: RiskLevel): void {
-    this.addAudit(category, title, detail, risk);
-  }
-
-  hostNotifyApproval(): void {
-    this.notifyApproval();
-  }
-
-  hostSyncLiveView(task: RemoteTask): void {
-    this.syncLiveView(task);
-  }
-
-  hostPublishWidget(): void {
-    this.publishWidget();
-  }
-
-  hostConsumeQuota(): void {
-    // 只有免费用户的官方托管模型才计入每日额度；BYOK / Ollama / Pro 不占额度
-    if (this.settings.modelProviderMode !== 'official' || this.isPro) return;
-    const today = Formatters.dateKey(Date.now());
-    if (this.settings.dailyTaskDate !== today) {
-      this.settings.dailyTaskDate = today;
-      this.settings.dailyTaskCount = 0;
-    }
-    this.settings.dailyTaskCount += 1;
-    this.saveSettingsSoon();
-  }
-
-  hostPrepareArtifact(artifact: TaskArtifact): void {
-    this.prepareArtifact(artifact);
-  }
-
   // ------------------------------------------------------------ dispatch
+
+  /** Picks a DSH workspace for the next task. */
+  selectWorkspace(workspaceId: string): void {
+    for (let i = 0; i < this.workspaces.length; i++) {
+      if (this.workspaces[i].workspaceId === workspaceId) {
+        this.currentWorkspaceId = workspaceId;
+        return;
+      }
+    }
+  }
+
+  currentWorkspace(): DshWorkspace | null {
+    for (let i = 0; i < this.workspaces.length; i++) {
+      if (this.workspaces[i].workspaceId === this.currentWorkspaceId) return this.workspaces[i];
+    }
+    return this.workspaces.length > 0 ? this.workspaces[0] : null;
+  }
 
   dispatchPrompt(prompt: string): DispatchResult {
     return this.dispatchInternal('', prompt);
@@ -297,70 +323,132 @@ export class AppStore implements AgentHost {
   private dispatchInternal(templateId: string, prompt: string): DispatchResult {
     const device = this.currentDevice();
     if (device === null) {
-      return { ok: false, message: '请先扫码配对一台电脑', quotaExceeded: false, task: null };
+      return { ok: false, message: '请先配对一台运行 DeepSeek Harness 的电脑', quotaExceeded: false, task: null };
     }
-    if (!device.isOnline()) {
-      return { ok: false, message: '当前电脑离线，请切换设备', quotaExceeded: false, task: null };
+    if (this.bridgeState !== 'online') {
+      return { ok: false, message: '电脑尚未连接，请检查中继或重新配对', quotaExceeded: false, task: null };
     }
     if (this.task !== null && this.task.isLive()) {
       return { ok: false, message: '当前任务尚未结束，可先急停或等待完成', quotaExceeded: false, task: null };
     }
-    const task = this.engine().dispatch(prompt, templateId);
-    if (task === null) {
-      return { ok: false, message: '任务下发失败，请重试', quotaExceeded: false, task: null };
+    const workspace = this.currentWorkspace();
+    if (workspace === null) {
+      return { ok: false, message: '电脑端还没有工作区，请先在 DeepSeek Harness 打开一个项目', quotaExceeded: false, task: null };
     }
-    if (task.errorText === 'QUOTA_EXCEEDED') {
-      return {
-        ok: false,
-        message: `今日 ${AppConstants.FREE_DAILY_TASKS} 次免费额度已用完，可在「设置 > 随手派 Pro」升级`,
-        quotaExceeded: true,
-        task: null
-      };
+    const text = prompt.trim();
+    if (text.length === 0) {
+      return { ok: false, message: '请输入要交给电脑的任务', quotaExceeded: false, task: null };
     }
-    return { ok: true, message: '执行计划已生成', quotaExceeded: false, task: task };
+    const sessionId = util.generateRandomUUID();
+    const task = RemoteTask.create(device, Formatters.truncate(text, 32), text, 'dsh');
+    task.taskId = sessionId;
+    task.status = 'running';
+    task.progress = 8;
+    task.addLog('info', `已连接 ${device.deviceName} · ${workspace.title}`);
+    task.addLog('muted', `$ dsh run "${Formatters.truncate(text, 64)}"`);
+    this.task = task;
+    this.db.saveTask(task).catch(() => {});
+    this.syncLiveView(task);
+    this.publishWidget();
+    this.addAudit('execute', '创建 DSH 远程会话', `${workspace.title} · ${Formatters.truncate(text, 48)}`, 'L1_LOW');
+    this.bridge().sendSessionCreate(workspace.workspaceId, sessionId, text);
+    return { ok: true, message: '已发送给电脑端 DSH', quotaExceeded: false, task: task };
   }
 
   confirmPlan(taskId: string): boolean {
-    return this.engine().confirmPlan(taskId);
+    return false;
   }
 
   cancelPlan(): void {
-    this.engine().cancelPlan();
+    this.abortTask();
   }
 
   approveApproval(approvalId: string): boolean {
-    return this.engine().approveApproval(approvalId);
+    if (this.task === null || this.task.approval === null || this.task.approval.approvalId !== approvalId) return false;
+    if (this.task.approval.isExpired()) {
+      this.task.approval.status = 'expired';
+      this.task.status = 'running';
+      return false;
+    }
+    this.task.approval.status = 'approved';
+    this.task.status = 'running';
+    this.task.addLog('ok', '手机端已批准高危操作，电脑端继续执行');
+    this.bridge().sendApproval(approvalId, true);
+    this.persistCurrent();
+    return true;
   }
 
   skipApproval(approvalId: string): boolean {
-    return this.engine().skipApproval(approvalId);
+    if (this.task === null || this.task.approval === null || this.task.approval.approvalId !== approvalId) return false;
+    this.task.approval.status = 'rejected';
+    this.task.status = 'running';
+    const step = this.findStep(this.task, this.task.approval.stepId);
+    if (step !== null) {
+      step.status = 'skipped';
+      step.logLevel = 'warn';
+      step.summary = '用户拒绝该高危操作';
+    }
+    this.task.addLog('warn', '手机端拒绝高危操作，DSH 将按失败结果继续');
+    this.bridge().sendApproval(approvalId, false);
+    this.persistCurrent();
+    return true;
   }
 
   checkApprovalExpiry(): boolean {
-    return this.engine().expireApprovalIfNeeded();
+    if (this.task === null || this.task.approval === null) return false;
+    if (!this.task.approval.isExpired()) return false;
+    this.task.approval.status = 'expired';
+    this.task.status = 'running';
+    this.task.addLog('warn', '审批已超时，电脑端将按拒绝处理');
+    this.bridge().sendApproval(this.task.approval.approvalId, false);
+    this.persistCurrent();
+    return true;
   }
 
   abortTask(): boolean {
-    return this.engine().abortTask();
-  }
-
-  requestSnapshot(): TaskArtifact | null {
-    return this.engine().requestSnapshot();
+    if (this.task === null || !this.task.isLive()) return false;
+    this.bridge().sendCancel(this.task.taskId);
+    this.task.status = 'stopped';
+    this.task.progress = 100;
+    this.task.errorText = '用户急停';
+    this.task.addLog('danger', '已发送急停指令，电脑端会话被取消');
+    this.finishTask(this.task);
+    return true;
   }
 
   clearCurrentTask(): void {
-    this.engine().clearCurrent();
+    if (this.task !== null && this.task.isLive()) this.abortTask();
+    this.task = null;
     LiveViewService.stopAll().catch(() => {});
+    this.publishWidget();
   }
 
   engineReset(): void {
-    this.engine().reset();
+    // Kept for compatibility with the old UI; the bridge reconnects on demand.
   }
 
   findTask(taskId: string): RemoteTask | null {
     if (this.task !== null && this.task.taskId === taskId) return this.task;
     for (let i = 0; i < this.history.length; i++) {
       if (this.history[i].taskId === taskId) return this.history[i];
+    }
+    for (let i = 0; i < this.sessions.length; i++) {
+      if (this.sessions[i].sessionId === taskId) {
+        const task = this.taskFromSession(this.sessions[i]);
+        this.requestHistory(taskId);
+        return task;
+      }
+    }
+    return null;
+  }
+
+  requestHistory(taskId: string): void {
+    if (this.bridgeState === 'online') this.bridge().sendHistory(taskId);
+  }
+
+  private findStep(task: RemoteTask, stepId: string): TaskStep | null {
+    for (let i = 0; i < task.steps.length; i++) {
+      if (task.steps[i].stepId === stepId) return task.steps[i];
     }
     return null;
   }
@@ -393,6 +481,11 @@ export class AppStore implements AgentHost {
     this.settings.defaultDeviceId = deviceId;
     this.saveSettingsSoon();
     this.publishWidget();
+    if (this.bridgeInstance !== null) this.bridgeInstance.disconnect();
+    this.bridgeInstance = null;
+    this.workspaces = [];
+    this.sessions = [];
+    this.connectBridge();
   }
 
   findDevice(deviceId: string): PairedDevice | null {
@@ -406,15 +499,18 @@ export class AppStore implements AgentHost {
     return this.isPro ? AppConstants.PRO_DEVICE_LIMIT : AppConstants.FREE_DEVICE_LIMIT;
   }
 
-  pairDevice(parsed: ParsedPairing): PairOutcome {
+  async pairWithLink(raw: string): Promise<PairOutcome> {
+    const parsed = PairingService.parse(raw);
     if (!parsed.valid) {
       return { ok: false, message: parsed.message, device: null, limitReached: false };
     }
-    const realDevices: PairedDevice[] = [];
+    let realCount = 0;
+    let existing: PairedDevice | null = null;
     for (let i = 0; i < this.devices.length; i++) {
-      if (!this.devices[i].isDemo) realDevices.push(this.devices[i]);
+      if (!this.devices[i].isDemo) realCount += 1;
+      if (this.devices[i].deviceId === parsed.deviceId) existing = this.devices[i];
     }
-    if (realDevices.length >= this.deviceLimit()) {
+    if (existing === null && realCount >= this.deviceLimit()) {
       return {
         ok: false,
         message: this.isPro ? `Pro 版最多绑定 ${AppConstants.PRO_DEVICE_LIMIT} 台电脑，可先吊销不用的设备` :
@@ -423,47 +519,89 @@ export class AppStore implements AgentHost {
         limitReached: true
       };
     }
-    const device = PairedDevice.create(
-      parsed.deviceName,
-      parsed.platform,
-      parsed.lanHint ? 'lan_direct' : 'cloud_relay',
-      parsed.lanHint ? 12 : 48,
-      PairingService.defaultDirs(parsed.platform),
-      false
-    );
-    if (parsed.deviceId) device.deviceId = parsed.deviceId;
-    if (parsed.publicKeyFingerprint) device.publicKeyFingerprint = parsed.publicKeyFingerprint;
+    const client = this.bridge();
+    const result = await client.pair(parsed);
+    if (!result.ok) {
+      hilog.warn(0x0001, TAG, 'pair failed: %{public}s', result.message);
+      return { ok: false, message: result.message, device: null, limitReached: false };
+    }
+    const tokenCipher = await CryptoVault.encrypt(result.deviceToken);
+    const keyCipher = await CryptoVault.encrypt(parsed.pairKey);
+    if (tokenCipher.length === 0 || keyCipher.length === 0) {
+      hilog.error(0x0001, TAG, 'HUKS credential write failed token=%{public}d key=%{public}d',
+        tokenCipher.length, keyCipher.length);
+      return { ok: false, message: '本机安全存储不可用，无法保存配对凭证', device: null, limitReached: false };
+    }
+    const device = new PairedDevice();
+    device.deviceId = parsed.deviceId;
+    device.deviceName = result.deviceName.length > 0 ? result.deviceName : parsed.deviceName;
+    device.platform = parsed.platform;
+    device.agentVersion = '1.0.0';
+    device.pluginVersion = '1.0.0';
+    device.bridgeTokenCipher = tokenCipher;
+    device.pairKeyCipher = keyCipher;
+    device.relayUrl = parsed.relayUrl;
+    device.connectionMode = 'cloud_relay';
+    device.rttMs = 0;
+    device.sandboxDirs = [];
     device.pairedAt = Date.now();
+    device.lastSeenAt = Date.now();
+    device.isDemo = false;
+    device.publicKeyFingerprint = (await CryptoVault.sha256Hex(parsed.deviceId + result.deviceToken)).substring(0, 32);
     const next: PairedDevice[] = [];
-    // 首次真实配对：演示占位设备自动退场，避免免费版额度被占满；
-    // 同一 deviceId 重新扫码时按“替换”处理，避免内存与 RDB 主键分叉
     for (let i = 0; i < this.devices.length; i++) {
-      if (!this.devices[i].isDemo && this.devices[i].deviceId !== device.deviceId) {
-        next.push(this.devices[i]);
-      }
+      if (!this.devices[i].isDemo && this.devices[i].deviceId !== device.deviceId) next.push(this.devices[i]);
     }
     device.isDefault = next.length === 0;
     next.push(device);
-    for (let i = 0; i < next.length; i++) {
-      next[i].isDefault = next[i].deviceId === device.deviceId;
-    }
+    for (let i = 0; i < next.length; i++) next[i].isDefault = next[i].deviceId === device.deviceId;
     this.devices = next;
     this.currentDeviceId = device.deviceId;
     this.settings.defaultDeviceId = device.deviceId;
-    this.db.saveDevices(this.devices).catch(() => {});
-    this.saveSettingsSoon();
-    this.addAudit('pair', '完成端到端加密配对', `${device.deviceName} · SAS ${PairingService.sasDisplay(parsed.sas)}`,
-      'L1_LOW');
+    await this.db.saveDevices(this.devices);
+    await this.db.saveSettings(this.settings);
+    this.addAudit('pair', '完成电脑端配对', `${device.deviceName} · ${parsed.platform}`, 'L1_LOW');
     this.publishWidget();
-    return { ok: true, message: `已绑定 ${device.deviceName}`, device: device, limitReached: false };
+    // Use the in-memory token/key for the first connection; the HUKS-encrypted
+    // copies are used on the next app launch.
+    hilog.info(0x0001, TAG, 'pair ok tokenLen=%{public}d keyLen=%{public}d',
+      result.deviceToken.length, parsed.pairKey.length);
+    this.bridge().connect(parsed.relayUrl, parsed.deviceId, result.deviceToken, parsed.pairKey);
+    return { ok: true, message: `已配对 ${device.deviceName}`, device: device, limitReached: false };
+  }
+
+  async connectBridge(): Promise<void> {
+    const device = this.currentDevice();
+    if (device === null || device.bridgeTokenCipher.length === 0 || device.pairKeyCipher.length === 0 ||
+      device.relayUrl.length === 0) {
+      this.bridgeState = 'idle';
+      this.bridgeMessage = device === null ? '未配对电脑' : '配对凭证缺失，请重新配对';
+      return;
+    }
+    const token = await CryptoVault.decrypt(device.bridgeTokenCipher);
+    const key = await CryptoVault.decrypt(device.pairKeyCipher);
+    if (token.length === 0 || key.length === 0) {
+      this.bridgeState = 'error';
+      this.bridgeMessage = '无法解密配对凭证，请重新配对';
+      return;
+    }
+    this.bridgeState = 'connecting';
+    this.bridgeMessage = '正在连接电脑…';
+    await this.bridge().connect(device.relayUrl, device.deviceId, token, key);
+  }
+
+  disconnectBridge(): void {
+    if (this.bridgeInstance !== null) this.bridgeInstance.disconnect();
+    this.bridgeState = 'idle';
   }
 
   revokeDevice(deviceId: string): void {
     const device = this.findDevice(deviceId);
     if (device === null) return;
     if (this.task !== null && this.task.deviceId === deviceId && this.task.isLive()) {
-      this.engine().abortTask();
+      this.abortTask();
     }
+    if (this.currentDeviceId === deviceId) this.disconnectBridge();
     const next: PairedDevice[] = [];
     for (let i = 0; i < this.devices.length; i++) {
       if (this.devices[i].deviceId !== deviceId) next.push(this.devices[i]);
@@ -475,17 +613,9 @@ export class AppStore implements AgentHost {
       this.saveSettingsSoon();
     }
     this.db.saveDevices(this.devices).catch(() => {});
-    this.addAudit('pair', '吊销设备证书', `${device.deviceName} · ${Formatters.shortHash(device.publicKeyFingerprint)}`,
+    this.addAudit('pair', '移除已配对电脑', `${device.deviceName} · ${Formatters.shortHash(device.publicKeyFingerprint)}`,
       'L2_MEDIUM');
     this.publishWidget();
-  }
-
-  isDemoMode(): boolean {
-    if (this.devices.length === 0) return false;
-    for (let i = 0; i < this.devices.length; i++) {
-      if (!this.devices[i].isDemo) return false;
-    }
-    return true;
   }
 
   private pickDefaultDeviceId(): string {
@@ -667,33 +797,6 @@ export class AppStore implements AgentHost {
 
   // ------------------------------------------------------------ artifacts
 
-  private prepareArtifact(artifact: TaskArtifact): void {
-    if (this.context === null) return;
-    try {
-      const dir = `${this.context.cacheDir}/artifacts`;
-      try {
-        fs.mkdirSync(dir);
-      } catch (_e) {
-        // 目录已存在
-      }
-      // 文件名可能在不同任务/模板间复用，落盘必须带 artifactId 防止互相覆盖
-      const path = `${dir}/${artifact.artifactId}_${artifact.fileName}`;
-      const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC);
-      if (artifact.isScreenshot) {
-        const raw = this.context.resourceManager.getRawFileContentSync('demo/desktop_snap.png');
-        fs.writeSync(file.fd, raw.buffer);
-      } else {
-        fs.writeSync(file.fd, artifact.content);
-      }
-      fs.closeSync(file);
-      const stat = fs.statSync(path);
-      artifact.localPath = path;
-      artifact.sizeBytes = stat.size;
-    } catch (e) {
-      hilog.warn(0x0001, TAG, 'prepare artifact failed: %{public}s', JSON.stringify(e));
-    }
-  }
-
   async buildBackup(): Promise<string> {
     const deviceSnaps: DeviceSnapshot[] = [];
     for (let i = 0; i < this.devices.length; i++) {
@@ -717,7 +820,7 @@ export class AppStore implements AgentHost {
     }
     this.settings.lastBackupAt = Date.now();
     await this.db.saveSettings(this.settings);
-    this.addAudit('security', '导出加密配置备份', '配置 + 设备证书 + MCP 开关（HUKS 加密）', 'L2_MEDIUM');
+    this.addAudit('security', '导出加密配置备份', '配置 + 设备令牌 + MCP 开关（HUKS 加密）', 'L2_MEDIUM');
     return cipher;
   }
 
@@ -815,7 +918,7 @@ export class AppStore implements AgentHost {
     await CryptoVault.deleteKey();
     await LiveViewService.stopAll();
     this.settings = new AppSettings();
-    // 防止下次启动自动灌回演示数据；用户可手动「恢复演示数据」
+    // 保留迁移标记：抹除后不再触发旧版演示数据回灌
     this.settings.demoSeeded = true;
     this.settings.privacyAccepted = false;
     this.privacyAccepted = false;
@@ -824,118 +927,6 @@ export class AppStore implements AgentHost {
     if (this.context !== null) {
       WidgetPublisher.push(this.context, WidgetPublisher.emptySnapshot()).catch(() => {});
     }
-  }
-
-  async restoreDemo(): Promise<void> {
-    if (this.devices.length === 0) {
-      await this.createDemoDevices();
-    }
-    if (this.history.length === 0) {
-      await this.createDemoHistory();
-    }
-    this.currentDeviceId = this.pickDefaultDeviceId();
-    this.settings.demoSeeded = true;
-    this.settings.privacyAccepted = true;
-    this.privacyAccepted = true;
-    await this.db.saveSettings(this.settings);
-    this.publishWidget();
-  }
-
-  private async seedDemoIfNeeded(): Promise<void> {
-    if (this.devices.length > 0) {
-      if (!this.settings.demoSeeded) {
-        this.settings.demoSeeded = true;
-        await this.db.saveSettings(this.settings);
-      }
-      return;
-    }
-    if (this.settings.demoSeeded) return;
-    await this.createDemoDevices();
-    await this.createDemoHistory();
-    this.settings.demoSeeded = true;
-    await this.db.saveSettings(this.settings);
-    hilog.info(0x0001, TAG, 'demo data seeded');
-  }
-
-  private async createDemoDevices(): Promise<void> {
-    const mac = PairedDevice.create('Mac Studio', 'macos', 'lan_direct', 12,
-      [
-        { path: '~/Downloads', permission: 'read_write' },
-        { path: '~/Work', permission: 'read_write' }
-      ], true);
-    mac.isDefault = true;
-    const mate = PairedDevice.create('MateBook Pro', 'harmony_pc', 'cloud_relay', 46,
-      [{ path: '~/Projects', permission: 'read_write' }], true);
-    const win = PairedDevice.create('Win 工作站', 'windows', 'offline', 0,
-      [{ path: 'D:\\Workspace', permission: 'read_only' }], true);
-    this.devices = [mac, mate, win];
-    this.currentDeviceId = mac.deviceId;
-    this.settings.defaultDeviceId = mac.deviceId;
-    await this.db.saveDevices(this.devices);
-    await this.appendAudit('pair', '演示设备已加载', 'Mac Studio · MateBook Pro · Win 工作站（占位）', 'L1_LOW',
-      Date.now() - 3 * 3600 * 1000);
-  }
-
-  private async createDemoHistory(): Promise<void> {
-    const template = findWorkflow('clean');
-    if (template === null) return;
-    const device = this.devices.length > 0 ? this.devices[0] : null;
-    if (device === null) return;
-    const task = RemoteTask.create(device, '清理下载目录', '清理下载目录，归档旧安装包', 'clean');
-    task.status = 'completed';
-    task.progress = 100;
-    task.elapsedSec = 42;
-    task.isDemo = true;
-    task.createdAt = Date.now() - 2 * 3600 * 1000;
-    task.updatedAt = Date.now() - 110 * 60 * 1000;
-    const steps: TaskStep[] = [];
-    for (let i = 0; i < template.steps.length; i++) {
-      const bp = template.steps[i];
-      const step = TaskStep.create(i, bp.title, bp.toolName, bp.riskLevel);
-      step.status = 'done';
-      step.metric = bp.doneMetric;
-      step.doneMetric = bp.doneMetric;
-      step.plannedMs = bp.plannedMs;
-      step.durationMs = bp.plannedMs;
-      step.logText = bp.logText;
-      step.logLevel = bp.logLevel;
-      step.targets = bp.targets;
-      step.commandText = bp.commandText;
-      steps.push(step);
-    }
-    task.steps = steps;
-    const approval = RiskApprovalRequest.create(task.taskId, steps[2], device, 'file_delete');
-    approval.status = 'approved';
-    approval.remainingSec = 0;
-    approval.createdAt = task.createdAt + 8000;
-    approval.expiresAt = approval.createdAt + 180000;
-    task.approval = approval;
-    task.addLog('info', '已建立 E2EE 会话 · AES-256-GCM');
-    task.addLog('info', 'Planner 生成 4 步计划 · 沙箱 ~/Downloads(RW) / ~/Work(RW)');
-    task.addLog('ok', '归档 64 个文件 → Docs/ Media/ Archives/');
-    task.addLog('warn', '高危操作挂起：移除 12 个旧安装包 · 等待手机端审批');
-    task.addLog('ok', 'UserAuth 生物校验通过 · 已签发一次性审批凭证');
-    task.addLog('ok', 'Moved 12 packages to System Trash · Freed 1.84 GB');
-    task.addLog('ok', '任务完成 · 1 个产物已加密回传');
-    task.createdAt = Date.now() - 2 * 3600 * 1000;
-    task.updatedAt = Date.now() - 110 * 60 * 1000;
-    const content = '# 清理下载目录\n\n' +
-      '- 电脑：Mac Studio\n' +
-      '- 归档文件：64 项（Docs / Media / Archives）\n' +
-      '- 移入回收站：12 项旧安装包\n' +
-      '- 释放空间：1.84 GB\n' +
-      '- 高风险审批：已触发 · 生物验证通过\n\n' +
-      '---\n审批凭证：一次性 · 生物验证通过\n审计记录：本地 SHA-256 哈希链 · DEMO-TASK\n';
-    task.reportSummary = content;
-    const artifact = TaskArtifact.text('summary_1128.md', 'text/markdown', content);
-    this.prepareArtifact(artifact);
-    task.artifacts = [artifact];
-    const next: RemoteTask[] = [task];
-    for (let i = 0; i < this.history.length; i++) next.push(this.history[i]);
-    this.history = next;
-    await this.db.saveTask(task);
-    await this.appendAudit('execute', '远程任务完成', '清理下载目录 · 移入回收站 12 项 · 释放 1.84 GB', 'L1_LOW',
-      task.updatedAt);
   }
 
   private upsertHistory(task: RemoteTask): void {
@@ -965,6 +956,369 @@ export class AppStore implements AgentHost {
         this.db.saveTask(t).catch(() => {});
       }
     }
+  }
+
+  // ------------------------------------------------------------ bridge events
+
+  onState(state: BridgeState, message: string): void {
+    this.bridgeState = state;
+    this.bridgeMessage = message;
+    hilog.info(0x0001, TAG, 'bridge state %{public}s: %{public}s', state, message);
+    const device = this.currentDevice();
+    if (device !== null) {
+      if (state === 'online') {
+        device.connectionMode = 'cloud_relay';
+        device.lastSeenAt = Date.now();
+      } else if (state === 'offline' || state === 'error' || state === 'idle') {
+        device.connectionMode = 'offline';
+      }
+    }
+    this.publishWidget();
+  }
+
+  onHello(hello: BridgeHello): void {
+    this.bridgeHello = hello;
+    const device = this.currentDevice();
+    if (device !== null) {
+      device.deviceName = hello.deviceName.length > 0 ? hello.deviceName : device.deviceName;
+      device.platform = hello.platform;
+      device.dshVersion = hello.dshVersion;
+      device.pluginVersion = hello.pluginVersion;
+      device.agentVersion = hello.pluginVersion;
+      device.lastSeenAt = Date.now();
+      this.db.saveDevices(this.devices).catch(() => {});
+    }
+  }
+
+  onSnapshot(hello: BridgeHello, workspaces: DshWorkspace[], sessions: DshSession[]): void {
+    this.onHello(hello);
+    this.workspaces = workspaces;
+    this.sessions = sessions;
+    let found = false;
+    for (let i = 0; i < workspaces.length; i++) {
+      if (workspaces[i].workspaceId === this.currentWorkspaceId) found = true;
+    }
+    if (!found) this.currentWorkspaceId = workspaces.length > 0 ? workspaces[0].workspaceId : '';
+    this.syncHistoryFromSessions();
+    if (this.task === null) {
+      for (let i = 0; i < sessions.length; i++) {
+        if (sessions[i].isLive()) {
+          this.task = this.taskFromSession(sessions[i]);
+          this.syncLiveView(this.task);
+          this.requestHistory(sessions[i].sessionId);
+          break;
+        }
+      }
+    }
+    this.publishWidget();
+  }
+
+  onSession(session: DshSession): void {
+    hilog.info(0x0001, TAG, 'session event %{public}s requested=%{public}s status=%{public}s',
+      session.sessionId, session.requestedSessionId, session.status);
+    this.upsertSession(session);
+    if (this.task !== null && session.requestedSessionId.length > 0 &&
+      this.task.taskId === session.requestedSessionId && this.task.taskId !== session.sessionId) {
+      // DSH normalizes new session ids (e.g. prefixes "session-"). Re-key the
+      // in-flight local task so subsequent events land on it.
+      const previous = this.task.taskId;
+      this.task.taskId = session.sessionId;
+      this.db.deleteTask(previous).catch(() => {});
+      this.db.saveTask(this.task).catch(() => {});
+    }
+    if (this.task !== null && this.task.taskId === session.sessionId) {
+      this.task.title = session.title;
+      this.task.errorText = session.errorText;
+      this.task.status = this.statusOfSession(session.status);
+      this.task.progress = Math.max(this.task.progress, session.status === 'running' ? 45 : 100);
+      this.task.reportSummary = session.lastText;
+      this.persistCurrent();
+    }
+  }
+
+  onSessionEvent(sessionId: string, type: string, step: BridgeStep | null, text: string,
+    status: string, error: string): void {
+    hilog.info(0x0001, TAG, 'task event %{public}s %{public}s', type, sessionId);
+    const task = this.task !== null && this.task.taskId === sessionId ? this.task : this.findTask(sessionId);
+    if (task === null) {
+      hilog.warn(0x0001, TAG, 'task event without task %{public}s', sessionId);
+      return;
+    }
+    if (type === 'tool/call') {
+      hilog.info(0x0001, TAG, 'tool/call step=%{public}s currentSteps=%{public}d', step ? step.name : 'null', task.steps.length);
+    }
+    if (type === 'session/start') {
+      task.status = 'running';
+      task.addLog('ok', 'DSH 会话已启动');
+      this.persistCurrent();
+      return;
+    }
+    if (type === 'tool/call' && step !== null) {
+      let existing = this.findStep(task, step.callId);
+      if (existing === null) {
+        const risk = this.riskOf(step.name, step.command);
+        const command = commandSummary(step.command);
+        let label = step.name;
+        if (command.length > 0) {
+          label = `${step.name} · ${Formatters.truncate(command, 42)}`;
+        }
+        existing = TaskStep.create(task.steps.length, label, step.name, risk.level);
+        existing.stepId = step.callId;
+        existing.commandText = command;
+        existing.summary = command.length > 0 ? command : risk.reason;
+        existing.targets = [];
+        const next = task.steps.slice();
+        next.push(existing);
+        task.steps = next;
+      }
+      existing.status = 'running';
+      existing.logText = step.command;
+      existing.logLevel = 'info';
+      task.progress = Math.min(92, 12 + task.steps.length * 8);
+      task.addLog('info', `执行工具 ${step.name} · ${Formatters.truncate(step.command, 160)}`);
+      this.persistCurrent();
+      return;
+    }
+    if (type === 'tool/result' && step !== null) {
+      const existing = this.findStep(task, step.callId);
+      if (existing !== null) {
+        existing.status = step.isError ? 'failed' : 'done';
+        existing.durationMs = step.durationMs;
+        existing.logText = step.result;
+        existing.logLevel = step.isError ? 'danger' : 'ok';
+        existing.summary = Formatters.truncate(step.result, 160);
+      }
+      task.addLog(step.isError ? 'danger' : 'ok',
+        `${step.isError ? '失败' : '完成'} ${step.name} · ${Formatters.truncate(step.result, 160)}`);
+      if (step.isError) task.errorText = Formatters.truncate(step.result, 400);
+      this.persistCurrent();
+      return;
+    }
+    if (type === 'assistant/message') {
+      if (text.length > 0) {
+        task.reportSummary = text;
+        task.addLog('muted', Formatters.truncate(text, 1200));
+        task.progress = Math.max(task.progress, 68);
+        const log = task.logs;
+        if (log.length > 0) log[log.length - 1].level = 'info';
+        task.logs = log;
+        this.persistCurrent();
+      }
+      return;
+    }
+    if (type === 'turn/end') {
+      task.status = this.statusOfSession(status);
+      task.errorText = error;
+      task.progress = 100;
+      const text = status === 'completed' ? '任务已完成' : (status === 'stopped' ? '任务已中断' : '任务失败');
+      task.addLog(status === 'completed' ? 'ok' : (status === 'stopped' ? 'warn' : 'danger'),
+        error.length > 0 ? `${text} · ${error}` : text);
+      this.finishTask(task);
+      return;
+    }
+  }
+
+  onApproval(request: BridgeApproval): void {
+    let task = this.task !== null && this.task.taskId === request.sessionId ? this.task : this.findTask(request.sessionId);
+    if (task === null) {
+      for (let i = 0; i < this.sessions.length; i++) {
+        if (this.sessions[i].sessionId === request.sessionId) {
+          task = this.taskFromSession(this.sessions[i]);
+          this.task = task;
+          break;
+        }
+      }
+    }
+    if (task === null) return;
+    let step = this.findStep(task, request.callId);
+    if (step === null) {
+      step = TaskStep.create(task.steps.length, request.toolName, request.toolName, 'L3_HIGH');
+      step.stepId = request.callId.length > 0 ? request.callId : request.approvalId;
+      step.commandText = request.command;
+      step.summary = request.reason;
+      step.targets = [];
+      const next = task.steps.slice();
+      next.push(step);
+      task.steps = next;
+    }
+    step.status = 'awaiting_approval';
+    const category: ApprovalRiskCategory = request.riskCategory === 'file_delete' ? 'file_delete' :
+      (request.riskCategory === 'external_send' ? 'external_send' :
+        (request.riskCategory === 'system_modify' ? 'system_modify' : 'shell_exec'));
+    const device = this.currentDevice();
+    if (device === null) return;
+    const approval = RiskApprovalRequest.create(task.taskId, step, device, category);
+    approval.approvalId = request.approvalId;
+    approval.commandText = request.command;
+    approval.summary = request.reason;
+    approval.title = request.toolName;
+    approval.expiresAt = request.expiresAt;
+    approval.remainingSec = Math.max(0, Math.floor((request.expiresAt - Date.now()) / 1000));
+    task.approval = approval;
+    task.status = 'awaiting_risk_approval';
+    task.progress = Math.min(96, task.progress + 2);
+    task.addLog('warn', `高危操作待审批：${request.toolName} · ${Formatters.truncate(request.command, 160)}`);
+    this.task = task;
+    this.persistCurrent();
+    this.notifyApproval();
+  }
+
+  onApprovalCancelled(approvalId: string): void {
+    if (this.task === null || this.task.approval === null) return;
+    if (this.task.approval.approvalId !== approvalId) return;
+    this.task.approval.status = 'expired';
+    this.task.status = 'running';
+    this.task.addLog('warn', '电脑端撤回了审批请求');
+    this.persistCurrent();
+  }
+
+  onHistory(sessionId: string, steps: BridgeStep[], messages: BridgeMessage[]): void {
+    let task: RemoteTask | null = this.task !== null && this.task.taskId === sessionId ? this.task : null;
+    for (let i = 0; task === null && i < this.history.length; i++) {
+      if (this.history[i].taskId === sessionId) task = this.history[i];
+    }
+    if (task === null) return;
+    if (steps.length > 0) {
+      const next: TaskStep[] = [];
+      for (let i = 0; i < steps.length; i++) {
+        const raw = steps[i];
+        const command = commandSummary(raw.command);
+        const risk = this.riskOf(raw.name, raw.command);
+        const step = TaskStep.create(i, raw.name + (command.length > 0 ? ` · ${Formatters.truncate(command, 42)}` : ''),
+          raw.name, risk.level);
+        step.stepId = raw.callId.length > 0 ? raw.callId : `history_${i}`;
+        step.commandText = command;
+        step.summary = command.length > 0 ? command : risk.reason;
+        step.status = raw.status === 'done' ? 'done' : (raw.status === 'failed' ? 'failed' :
+          (raw.status === 'running' ? 'running' : 'pending'));
+        step.durationMs = raw.durationMs;
+        step.logText = raw.result;
+        step.logLevel = raw.isError ? 'danger' : (raw.status === 'done' ? 'ok' : 'info');
+        next.push(step);
+      }
+      task.steps = next;
+      task.progress = Math.max(task.progress, Math.min(92, 12 + next.length * 6));
+    }
+    if (task.logs.length === 0 && messages.length > 0) {
+      for (let i = 0; i < messages.length; i++) {
+        if (messages[i].text.length > 0) task.addLog('muted', Formatters.truncate(messages[i].text, 800));
+      }
+    }
+    this.persistCurrent();
+  }
+
+  onLatency(ms: number): void {
+    this.bridgeLatency = ms;
+    const device = this.currentDevice();
+    if (device !== null) device.rttMs = ms;
+  }
+
+  onAutomations(items: DshAutomation[]): void {
+    this.automations = items;
+  }
+
+  runAutomation(automationId: string): void {
+    if (this.bridgeState === 'online') this.bridge().sendAutomationRun(automationId);
+  }
+
+  toggleAutomation(automationId: string, active: boolean): void {
+    for (let i = 0; i < this.automations.length; i++) {
+      if (this.automations[i].automationId === automationId) this.automations[i].active = active;
+    }
+    if (this.bridgeState === 'online') this.bridge().sendAutomationToggle(automationId, active);
+  }
+
+  onError(message: string): void {
+    this.bridgeMessage = message;
+    if (this.task !== null && this.task.isLive()) {
+      this.task.addLog('danger', message);
+      this.persistCurrent();
+    }
+  }
+
+  private upsertSession(session: DshSession): void {
+    const next: DshSession[] = [session];
+    for (let i = 0; i < this.sessions.length; i++) {
+      if (this.sessions[i].sessionId !== session.sessionId) next.push(this.sessions[i]);
+    }
+    this.sessions = next;
+  }
+
+  private statusOfSession(status: string): TaskStatus {
+    if (status === 'running') return 'running';
+    if (status === 'awaiting_approval') return 'awaiting_risk_approval';
+    if (status === 'completed') return 'completed';
+    if (status === 'stopped') return 'stopped';
+    return 'failed';
+  }
+
+  private riskOf(toolName: string, command: string): StepRisk {
+    const text = `${toolName} ${command}`.toLowerCase();
+    if (text.includes('rm -rf') || text.includes('sudo ') || text.includes('git reset --hard') ||
+      text.includes('shutdown') || text.includes('mkfs')) {
+      return { level: 'L3_HIGH', reason: '删除、提权或系统级操作' };
+    }
+    if (toolName === 'bash' || toolName === 'pwsh' || toolName.includes('write') ||
+      toolName.includes('delete') || toolName.includes('edit')) {
+      return { level: 'L2_MEDIUM', reason: '会修改电脑本地文件或执行命令' };
+    }
+    return { level: 'L1_LOW', reason: '' };
+  }
+
+  private taskFromSession(session: DshSession): RemoteTask {
+    const device = this.currentDevice();
+    const task = new RemoteTask();
+    task.taskId = session.sessionId;
+    task.deviceId = device !== null ? device.deviceId : '';
+    task.deviceName = device !== null ? device.deviceName : '电脑';
+    task.title = session.title;
+    task.prompt = session.prompt;
+    task.templateId = 'dsh';
+    task.status = this.statusOfSession(session.status);
+    task.progress = session.status === 'completed' ? 100 : 10;
+    task.createdAt = session.createdAt;
+    task.updatedAt = session.updatedAt;
+    task.reportSummary = session.lastText;
+    task.errorText = session.errorText;
+    task.isDemo = false;
+    task.addLog('info', `DSH 会话 · ${session.stepCount} 个工具步骤`);
+    if (session.lastText.length > 0) task.addLog('muted', Formatters.truncate(session.lastText, 1200));
+    return task;
+  }
+
+  private syncHistoryFromSessions(): void {
+    const next: RemoteTask[] = this.history.slice();
+    for (let i = 0; i < this.sessions.length; i++) {
+      const session = this.sessions[i];
+      if (session.isLive()) continue;
+      let exists = this.task !== null && this.task.taskId === session.sessionId;
+      for (let j = 0; j < next.length; j++) {
+        if (next[j].taskId === session.sessionId) exists = true;
+      }
+      if (!exists) next.unshift(this.taskFromSession(session));
+    }
+    if (next.length > AppConstants.MAX_HISTORY) next.splice(AppConstants.MAX_HISTORY, next.length - AppConstants.MAX_HISTORY);
+    this.history = next;
+  }
+
+  private persistCurrent(): void {
+    if (this.task === null) return;
+    if (this.task.isLive()) {
+      this.task.elapsedSec = Math.max(0, Math.floor((Date.now() - this.task.createdAt) / 1000));
+    }
+    this.db.saveTask(this.task).catch(() => {});
+    this.syncLiveView(this.task);
+    this.publishWidget();
+  }
+
+  private finishTask(task: RemoteTask): void {
+    task.progress = 100;
+    task.elapsedSec = Math.max(0, Math.floor((Date.now() - task.createdAt) / 1000));
+    this.db.saveTask(task).catch(() => {});
+    if (!task.isLive()) this.upsertHistory(task);
+    this.syncLiveView(task);
+    this.publishWidget();
+    LiveViewService.stopAll().catch(() => {});
   }
 
   static defaultMcpTools(): McpTool[] {

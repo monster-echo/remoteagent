@@ -11,8 +11,8 @@ const SUCCESS_CODE = 12500000;
  * 高危操作二次审批的生物认证封装。
  *
  * 真实流程：User Authentication Kit 弹系统认证控件 → 成功后主控端签发一次性
- * Ed25519 审批凭证（绑定 taskId + stepId + commandHash + 3 分钟 TTL）。
- * 本类只负责“是不是本人”，凭证签发在 AgentEngine 内完成。
+ * DSH 审批门禁（只负责本机身份确认；最终 allowed-once 由电脑端 DSH 签发）。
+ * 本类只负责“是不是本人”，审批凭证由 DSH 插件在电脑端签发。
  */
 export class BiometricAuth {
   static isSupported(): boolean {

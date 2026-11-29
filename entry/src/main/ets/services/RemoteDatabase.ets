@@ -21,7 +21,7 @@ const TAG = 'RemoteDatabase';
 
 /**
  * 本地持久化：
- * - RDB 存设备证书、任务历史、审计哈希链（S1 安全等级，卸载即清）；
+ * - RDB 存设备令牌、任务历史、审计哈希链（S1 安全等级，卸载即清）；
  * - Preferences 只存非敏感设置与 MCP 开关。
  * - 业务载荷不落盘明文以外的内容；BYOK Key 在写入前已经过 CryptoVault（HUKS）加密。
  */

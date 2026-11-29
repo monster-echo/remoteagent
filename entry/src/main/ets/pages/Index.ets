@@ -25,7 +25,7 @@ import {
   PermissionsSheet,
   XiaoyiSheet
 } from '../components/CommonSheets';
-import { ApprovalSheet, PlanSheet } from '../components/PlanApprovalSheets';
+import { ApprovalSheet } from '../components/PlanApprovalSheets';
 import { DispatchView } from '../views/DispatchView';
 import { CapabilitiesView } from '../views/CapabilitiesView';
 import { SettingsView } from '../views/SettingsView';
@@ -133,39 +133,14 @@ struct Index {
 
   private handleDispatchResult(result: DispatchResult): void {
     if (!result.ok) {
-      if (result.quotaExceeded) {
-        this.promptUpgrade(result.message);
-      } else {
-        this.toast(result.message);
-        if (result.message.includes('离线') || result.message.includes('配对')) {
-          this.showSheet = 'devices';
-        }
+      this.toast(result.message);
+      if (result.message.includes('配对') || result.message.includes('连接')) {
+        this.showSheet = 'devices';
       }
       return;
     }
     this.activeTab = 0;
-    if (result.task !== null && result.task.status === 'awaiting_plan_confirm') {
-      this.showSheet = 'plan';
-    } else {
-      this.toast('已开始执行');
-    }
-  }
-
-  private promptUpgrade(message: string): void {
-    this.getUIContext().showAlertDialog({
-      title: '今日免费额度已用完',
-      message: message,
-      primaryButton: {
-        value: '稍后再说',
-        action: () => {
-        }
-      },
-      secondaryButton: {
-        value: '升级 Pro',
-        fontColor: $r('app.color.text_primary'),
-        action: () => this.openPro()
-      }
-    });
+    this.toast('已发送给电脑端 DSH');
   }
 
   private dispatchTemplate(templateId: string): void {
@@ -202,37 +177,10 @@ struct Index {
     this.handleDispatchResult(result);
   }
 
-  private confirmPlan(taskId: string): void {
-    const ok = this.store.confirmPlan(taskId);
-    this.showSheet = '';
-    if (ok) {
-      this.activeTab = 0;
-      this.toast('计划已批准，电脑端开始执行');
-    } else {
-      this.toast('计划已失效，请重新派活');
-    }
-  }
-
-  private cancelPlan(): void {
-    this.store.cancelPlan();
-    this.showSheet = '';
-    this.toast('已取消本次计划');
-  }
-
   private abortTask(): void {
     const ok = this.store.abortTask();
     this.showSheet = '';
-    this.toast(ok ? '已触发急停，子进程已终止' : '当前没有进行中的任务');
-  }
-
-  private takeSnapshot(): void {
-    const artifact = this.store.requestSnapshot();
-    if (artifact === null) {
-      this.toast('任务未在运行，无法请求快照');
-      return;
-    }
-    this.artifact = artifact;
-    this.showSheet = 'artifact';
+    this.toast(ok ? '已发送急停指令，DSH 正在取消' : '当前没有进行中的任务');
   }
 
   private openArtifact(artifact: TaskArtifact): void {
@@ -261,7 +209,7 @@ struct Index {
   private confirmWipe(): void {
     this.getUIContext().showAlertDialog({
       title: '抹除全部本地数据？',
-      message: '将销毁设备证书、BYOK 密钥、任务记录与审计日志，且不可撤销。电脑端文件不受影响。',
+      message: '将销毁设备令牌、配对密钥、任务记录与审计日志，且不可撤销。电脑端文件不受影响。',
       primaryButton: {
         value: '取消',
         action: () => {
@@ -282,12 +230,6 @@ struct Index {
     this.activeTab = 0;
     this.showSheet = '';
     this.toast('已抹除全部本地数据');
-  }
-
-  private async restoreDemo(): Promise<void> {
-    await this.store.restoreDemo();
-    this.activeTab = 0;
-    this.toast('已恢复演示数据');
   }
 
   private previewPrivacy(): void {
@@ -480,8 +422,8 @@ struct Index {
       .padding({ left: this.rail() ? 0 : 4, right: this.rail() ? 0 : 4, top: 6, bottom: 10 })
       .justifyContent(this.rail() ? FlexAlign.Center : FlexAlign.Start)
 
-      this.navItem(0, '派活')
-      this.navItem(1, '能力')
+      this.navItem(0, '工作台')
+      this.navItem(1, '工作区')
       this.navItem(2, '设置')
 
       Blank()
@@ -541,8 +483,8 @@ struct Index {
   phoneTabBar() {
     Column() {
       Row() {
-        this.bottomTab(0, '派活')
-        this.bottomTab(1, '能力')
+        this.bottomTab(0, '工作台')
+        this.bottomTab(1, '工作区')
         this.bottomTab(2, '设置')
       }
       .width('100%')
@@ -576,7 +518,6 @@ struct Index {
       Column() {
         DispatchView({
           breakpoint: this.store.currentBreakpoint,
-          onDispatchTemplate: (templateId: string) => this.dispatchTemplate(templateId),
           onDispatchPrompt: (prompt: string) => this.dispatchPrompt(prompt),
           onOpenDevices: () => {
             this.showSheet = 'devices';
@@ -585,9 +526,6 @@ struct Index {
             this.showSheet = 'e2ee';
           },
           onOpenPairing: () => this.openPairing(),
-          onOpenPlan: () => {
-            if (this.store.task !== null) this.showSheet = 'plan';
-          },
           onOpenTask: (taskId: string) => this.openTask(taskId),
           onOpenApproval: () => {
             if (this.store.task !== null && this.store.task.status === 'awaiting_risk_approval') {
@@ -597,12 +535,15 @@ struct Index {
             }
           },
           onKill: () => this.abortTask(),
-          onSnapshot: () => this.takeSnapshot(),
           onClear: () => this.store.clearCurrentTask(),
           onArtifact: (artifact: TaskArtifact) => this.openArtifact(artifact),
           onOpenHistory: () => this.openHistory(),
-          onRestoreDemo: () => {
-            this.restoreDemo();
+          onReconnect: () => {
+            this.store.connectBridge();
+            this.toast('正在重新连接电脑…');
+          },
+          onSelectWorkspace: (workspaceId: string) => {
+            this.store.selectWorkspace(workspaceId);
           }
         })
       }
@@ -613,16 +554,22 @@ struct Index {
       Column() {
         CapabilitiesView({
           breakpoint: this.store.currentBreakpoint,
-          onRunWorkflow: (templateId: string) => {
-            this.activeTab = 0;
-            this.dispatchTemplate(templateId);
-          },
-          onOpenMcp: (toolId: string) => {
-            this.selectedMcpId = toolId;
-            this.showSheet = 'mcp';
+          onOpenTask: (taskId: string) => this.openTask(taskId),
+          onOpenPairing: () => this.openPairing(),
+          onReconnect: () => {
+            this.store.connectBridge();
+            this.toast('正在重新连接电脑…');
           },
           onOpenE2ee: () => {
             this.showSheet = 'e2ee';
+          },
+          onRunAutomation: (automationId: string) => {
+            this.store.runAutomation(automationId);
+            this.toast('已请求电脑端运行自动化');
+          },
+          onToggleAutomation: (automationId: string, active: boolean) => {
+            this.store.toggleAutomation(automationId, active);
+            this.toast(active ? '已恢复自动化' : '已暂停自动化');
           },
           onRequirePro: () => this.openPro()
         })
@@ -658,8 +605,9 @@ struct Index {
             this.showSheet = 'e2ee';
           },
           onOpenPairing: () => this.openPairing(),
-          onRestoreDemo: () => {
-            this.restoreDemo();
+          onReconnect: () => {
+            this.store.connectBridge();
+            this.toast('正在重新连接电脑…');
           }
         })
       }
@@ -685,7 +633,6 @@ struct Index {
   private sheetHeight(): number {
     const h = this.store.windowHeightVp;
     if (this.showSheet === 'approval') return Math.min(760, Math.max(520, h * 0.9));
-    if (this.showSheet === 'plan') return Math.min(660, Math.max(460, h * 0.82));
     if (this.showSheet === 'artifact') return Math.min(680, Math.max(440, h * 0.8));
     if (this.showSheet === 'feedback') return Math.min(460, Math.max(360, h * 0.6));
     if (this.showSheet === 'devices' || this.showSheet === 'certs' || this.showSheet === 'mcp' ||
@@ -699,15 +646,7 @@ struct Index {
   sheetContent() {
     Scroll() {
       Column() {
-        if (this.showSheet === 'plan') {
-      PlanSheet({
-        task: this.store.task,
-        bioRequired: this.store.settings.bioAuthRequired,
-        device: this.store.currentDevice(),
-        onConfirm: (taskId: string) => this.confirmPlan(taskId),
-        onCancel: () => this.cancelPlan()
-      })
-    } else if (this.showSheet === 'approval') {
+        if (this.showSheet === 'approval') {
       ApprovalSheet({
         task: this.store.task,
         approval: this.store.task !== null ? this.store.task.approval : null,
@@ -752,7 +691,7 @@ struct Index {
         devices: this.store.devices,
         onRevoke: (deviceId: string) => {
           this.store.revokeDevice(deviceId);
-          this.toast('已吊销该设备证书');
+          this.toast('已移除该电脑');
         }
       })
     } else if (this.showSheet === 'e2ee') {

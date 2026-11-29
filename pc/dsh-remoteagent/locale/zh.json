@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "随手派 RemoteAgent",
+    "description": "把电脑上的 DeepSeek Harness 与手机配对：在工作区中创建真实会话、查看执行进度，并在手机端审批高危命令。",
+    "detail": "docs/DETAIL.md"
+  }
+}

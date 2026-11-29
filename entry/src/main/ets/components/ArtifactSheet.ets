@@ -111,7 +111,7 @@ export struct ArtifactSheet {
         Row().width(8).height(8).borderRadius(4).backgroundColor($r('app.color.dot_warning'))
         Row().width(8).height(8).borderRadius(4).backgroundColor($r('app.color.dot_online'))
         Blank()
-        Text('remoteagentd · 单帧快照')
+        Text('DSH · 会话产物')
           .fontSize(9)
           .fontColor($r('app.color.text_muted'))
       }

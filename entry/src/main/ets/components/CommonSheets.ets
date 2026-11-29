@@ -86,7 +86,7 @@ export struct DeviceSheet {
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
-        Button('证书')
+        Button('设备')
           .height(30)
           .fontSize(12)
           .fontColor($r('app.color.text_secondary'))
@@ -152,7 +152,7 @@ export struct DeviceSheet {
             Text('还没有配对电脑')
               .fontSize(14)
               .fontColor($r('app.color.text_primary'))
-            Text('在电脑端启动 remoteagentd，扫描配对二维码')
+            Text('在电脑端安装 DeepSeek Harness 并启用随手派插件，扫描配对二维码')
               .fontSize(11)
               .fontColor($r('app.color.text_secondary'))
           }
@@ -173,7 +173,7 @@ export struct DeviceSheet {
           .width(14)
           .height(14)
           .fillColor($r('app.color.text_muted'))
-        Text('配对使用 X25519 ECDH 协商 + 6 位人工安全码核对，证书仅存本机 HUKS')
+        Text('配对使用一次性二维码 + 32 字节配对密钥；密钥仅存手机 HUKS 与电脑端 DSH 凭证')
           .fontSize(11)
           .lineHeight(16)
           .fontColor($r('app.color.text_muted'))
@@ -186,7 +186,7 @@ export struct DeviceSheet {
   }
 }
 
-/** 设备证书管理：展示指纹、配对时间与单方面吊销。 */
+/** 已配对电脑管理：展示令牌指纹、配对时间与移除。 */
 @ComponentV2
 export struct CertificatesSheet {
   @Param devices: PairedDevice[] = [];
@@ -194,7 +194,7 @@ export struct CertificatesSheet {
 
   private confirmRevoke(device: PairedDevice): void {
     this.getUIContext().showAlertDialog({
-      title: '吊销设备证书？',
+      title: '移除已配对电脑？',
       message: `将立即撤销「${device.deviceName}」的信任关系，之后需要重新扫码配对才能派活。`,
       primaryButton: {
         value: '取消',
@@ -213,7 +213,7 @@ export struct CertificatesSheet {
     Column({ space: 14 }) {
       SheetTitle({
         title: '设备证书',
-        subtitle: '每台电脑一枚 Ed25519 身份指纹；吊销为单方面即时生效'
+        subtitle: '设备令牌 SHA-256 指纹；移除为单方面即时生效'
       })
 
       ForEach(this.devices, (device: PairedDevice) => {
@@ -264,7 +264,7 @@ export struct CertificatesSheet {
 
       if (this.devices.length === 0) {
         Column({ space: 4 }) {
-          Text('暂无有效证书')
+          Text('暂无已配对电脑')
             .fontSize(14)
             .fontColor($r('app.color.text_primary'))
           Text('扫码配对后会自动签发')
@@ -288,8 +288,8 @@ export struct E2eeSheet {
 
       Column() {
         InfoRow({ label: '会话加密', value: AppConstants.E2EE_CIPHER, mono: true })
-        InfoRow({ label: '身份签名', value: AppConstants.E2EE_SIGN_ALG, mono: true })
-        InfoRow({ label: '密钥协商', value: AppConstants.E2EE_KEX, mono: true })
+        InfoRow({ label: '传输加密', value: AppConstants.E2EE_SIGN_ALG, mono: true })
+        InfoRow({ label: '密钥来源', value: AppConstants.E2EE_KEX, mono: true })
         InfoRow({ label: '审批凭证', value: '一次性签名 · 3 分钟 TTL', mono: false })
         InfoRow({ label: '中继可见数据', value: '仅路由元数据与密文长度', mono: false })
         InfoRow({ label: '密钥存储', value: 'HUKS 硬件安全区 · 不可导出', mono: false, last: true })
@@ -477,7 +477,7 @@ export struct McpDetailSheet {
           InfoRow({ label: '权限等级', value: this.tool.permission })
           InfoRow({ label: '风险说明', value: this.tool.riskNote })
           InfoRow({ label: '来源', value: this.tool.builtin ? '内置工具' : '外部 MCP Server' })
-          InfoRow({ label: '运行端', value: '电脑端 remoteagentd 进程', last: true })
+          InfoRow({ label: '运行端', value: 'DeepSeek Harness · 随手派插件', last: true })
         }
         .width('100%')
         .padding({ left: 14, right: 14 })

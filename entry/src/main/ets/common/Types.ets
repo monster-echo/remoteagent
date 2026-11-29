@@ -7,7 +7,7 @@
  *    避免版本升级时字段漂移与循环引用。
  */
 
-export type DevicePlatform = 'harmony_pc' | 'windows' | 'macos';
+export type DevicePlatform = 'harmony_pc' | 'windows' | 'macos' | 'linux';
 export type ConnectionMode = 'lan_direct' | 'softbus_direct' | 'cloud_relay' | 'offline';
 export type RiskLevel = 'L1_LOW' | 'L2_MEDIUM' | 'L3_HIGH';
 export type TaskStatus =
@@ -49,6 +49,11 @@ export class PairedDevice {
   @Trace deviceName: string = '';
   @Trace platform: DevicePlatform = 'macos';
   @Trace agentVersion: string = '1.0.0';
+  @Trace dshVersion: string = '';
+  @Trace pluginVersion: string = '';
+  @Trace bridgeTokenCipher: string = '';
+  @Trace pairKeyCipher: string = '';
+  @Trace relayUrl: string = '';
   @Trace publicKeyFingerprint: string = '';
   @Trace connectionMode: ConnectionMode = 'lan_direct';
   @Trace rttMs: number = 0;
@@ -114,6 +119,7 @@ export class PairedDevice {
   platformLabel(): string {
     if (this.platform === 'harmony_pc') return 'HarmonyOS PC';
     if (this.platform === 'windows') return 'Windows';
+    if (this.platform === 'linux') return 'Linux';
     return 'macOS';
   }
 
@@ -127,6 +133,11 @@ export class PairedDevice {
       deviceName: this.deviceName,
       platform: this.platform,
       agentVersion: this.agentVersion,
+      dshVersion: this.dshVersion,
+      pluginVersion: this.pluginVersion,
+      bridgeTokenCipher: this.bridgeTokenCipher,
+      pairKeyCipher: this.pairKeyCipher,
+      relayUrl: this.relayUrl,
       publicKeyFingerprint: this.publicKeyFingerprint,
       connectionMode: this.connectionMode,
       rttMs: this.rttMs,
@@ -146,6 +157,11 @@ export class PairedDevice {
     dev.deviceName = s.deviceName;
     dev.platform = s.platform;
     dev.agentVersion = s.agentVersion;
+    dev.dshVersion = s.dshVersion ? s.dshVersion : '';
+    dev.pluginVersion = s.pluginVersion ? s.pluginVersion : '';
+    dev.bridgeTokenCipher = s.bridgeTokenCipher ? s.bridgeTokenCipher : '';
+    dev.pairKeyCipher = s.pairKeyCipher ? s.pairKeyCipher : '';
+    dev.relayUrl = s.relayUrl ? s.relayUrl : '';
     dev.publicKeyFingerprint = s.publicKeyFingerprint;
     dev.connectionMode = s.connectionMode;
     dev.rttMs = typeof s.rttMs === 'number' ? s.rttMs : 0;
@@ -164,6 +180,11 @@ export interface DeviceSnapshot {
   deviceName: string;
   platform: DevicePlatform;
   agentVersion: string;
+  dshVersion?: string;
+  pluginVersion?: string;
+  bridgeTokenCipher?: string;
+  pairKeyCipher?: string;
+  relayUrl?: string;
   publicKeyFingerprint: string;
   connectionMode: ConnectionMode;
   rttMs: number;
@@ -525,7 +546,7 @@ export class RemoteTask {
     if (this.status === 'running') return '执行中';
     if (this.status === 'awaiting_risk_approval') return '待审批';
     if (this.status === 'completed') return '已完成';
-    if (this.status === 'stopped') return '已急停';
+    if (this.status === 'stopped') return '已中断';
     return '失败';
   }
 

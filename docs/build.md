@@ -1,14 +1,14 @@
-# 构建、签名与真机验收
+# 构建、安装与上架
 
 ## 1. 环境
 
-| 工具 | 版本建议 | 说明 |
-| :--- | :--- | :--- |
-| DevEco Studio | 26.0.0 及以上 | 需包含 HarmonyOS 7 SDK（target 26） |
-| HarmonyOS SDK | target 26 / compatible 20 | `build-profile.json5` 已配置 |
-| Node.js | 18+ | DevEco 自带 `tools/node` 即可 |
-| JDK | 17 | `hap-sign-tool.jar` 运行依赖 |
-| hdc | 与设备系统匹配 | DevEco SDK `toolchains` 目录 |
+| 工具 | 版本 | 说明 |
+| --- | --- | --- |
+| DevEco Studio | 6.1.1+ | 项目实际验证版本；含 HarmonyOS 6.1.1 SDK |
+| HarmonyOS SDK | API 24 | 项目 target 6.1.1(24)，compatible 6.0.0(20) |
+| Node.js | 18+ | DevEco 自带 `tools/node` |
+| DeepSeek Harness | 0.2.2+ | 电脑端；安装 RemoteAgent 插件 |
+| Docker/Caddy | — | 只有自部署中继时需要 |
 
 ```bash
 export DEVECO_SDK_HOME="/Applications/DevEco-Studio.app/Contents/sdk"
@@ -16,168 +16,116 @@ export DEVECO_HOME="/Applications/DevEco-Studio.app/Contents"
 export PATH="$DEVECO_HOME/tools/node/bin:$DEVECO_HOME/tools/hvigor/bin:$DEVECO_SDK_HOME/default/openharmony/toolchains:$PATH"
 ```
 
-若 SDK 不在默认路径，可在 DevEco 中 `File > Project Structure > SDK` 指定，或创建 `local.properties`。
-
-## 2. 未签名构建
+## 2. 手机端构建
 
 ```bash
-cd RemoteAgent
+# 未签名 HAP（模拟器验证可用 bm install；真机正式安装需要签名）
 hvigorw --mode module -p module=entry@default -p product=default -p buildMode=debug \
   assembleHap --no-daemon
+
+# 静态一致性
+python3 scripts/check-project.py
+
+# 模拟器
+hdc list targets
+hdc -t 127.0.0.1:5555 install -r entry/build/default/outputs/default/entry-default-unsigned.hap
+hdc -t 127.0.0.1:5555 shell "aa start -a EntryAbility -b tech.zhongbei.remoteagent"
 ```
 
-产物：`entry/build/default/outputs/default/entry-default-unsigned.hap`。
+> 模拟器允许 `bm install` 未签名 HAP 是本机测试捷径，不代表应用市场允许未签名包。正式分发必须使用 AGC 发布证书和 release Profile。
 
-## 3. 签名
+### 签名
 
-### 3.1 DevEco 自动签名（开发）
-
-打开工程 → `File > Project Structure > Signing Configs` → 勾选自动签名 → 连接设备运行。
-DevEco 会生成调试证书与 `.p7b`，可直接 `Run` 安装。
-
-### 3.2 命令行签名（CI / 分发）
-
-1. 在 AGC 创建应用，生成发布证书 `.cer`、私钥 `.p12` 与发布 Profile `.p7b`。
-2. 准备 `.local/signing.env`（**不要提交仓库**）：
+1. 在 AGC 创建应用 `tech.zhongbei.remoteagent`。
+2. 创建发布证书/Profile，把 `.p12`、`.cer`、`.p7b` 放在 `.local/`（不要提交）。
+3. 写 `.local/signing.env`：
 
 ```bash
 HARMONY_KEYSTORE_P12=/abs/path/release.p12
-HARMONY_KEYSTORE_PASSWORD=xxxx
-HARMONY_KEY_ALIAS=remoteagent
-HARMONY_KEY_PASSWORD=xxxx
+HARMONY_KEYSTORE_PASSWORD=...
+HARMONY_KEY_ALIAS=...
+HARMONY_KEY_PASSWORD=...
 HARMONY_CERTIFICATE_CER=/abs/path/release.cer
 HARMONY_PROFILE_P7B=/abs/path/release.p7b
 ```
 
-3. 构建：
+4. 运行 `BUILD_MODE=release ./scripts/build-signed-hap.sh`。
+5. 用 AppGallery Connect 上传 release HAP；完成应用信息、隐私标签、截图、分级、软件著作权/ICP 等审核材料。
+
+**当前仓库不包含签名材料**，所以不能在无 AGC 凭据的环境生成可上架 HAP。
+
+## 3. 电脑端插件
 
 ```bash
-BUILD_MODE=release ./scripts/build-signed-hap.sh
-# 产物 .local/remoteagent-release-signed.hap
+# 语法检查
+node --check pc/dsh-remoteagent/index.js
+
+# 打包给用户
+pc/package-plugin.sh
+# → release/RemoteAgent-Connect-1.0.0.zip
 ```
 
-**Debug 包**：脚本同样读取上面 6 个变量，只是把证书/Profile 换成 DevEco 自动签名生成的调试材料
-（可在 DevEco `Project Structure > Signing Configs` 生成后导出）。也可以直接 `Run` 安装，不经过脚本。
-若把 debug 材料另存为 `.local/signing.debug.env`，运行：
+安装方式：
+
+- 用户在 DSH **Settings → Plugins → Add plugin** 选择 `install-macos.command` 输出的目录；或
+- 开发者在当前 DSH 中使用插件管理器 `install_bundle` 指向 `pc/dsh-remoteagent`。
+
+更新插件后：在 DSH Plugins 里禁用再启用（或重启 DSH），HMR 不保证刷新 Host 代码。
+
+### 插件验证
 
 ```bash
-set -a && source .local/signing.debug.env && set +a
-BUILD_MODE=debug ./scripts/build-signed-hap.sh
+curl -s http://127.0.0.1:47821/api/status
+# relayOnline / controllerOnline / pairCode
+tail -n 50 ~/.dsh/remoteagent/bridge.log
 ```
 
-Debug Profile 需包含 `deviceId` 白名单（真机 UDID）；未加入的设备会安装失败。
+首次启动会自动打开控制台；若没有，手动打开 `http://127.0.0.1:47821/`。
 
-注意：
-
-- **未签名 HAP 直装必失败**（`install sign info inconsistent`）。
-- Release Profile 的 HAP 通常不能 `hdc install`（`9568322`），需走应用市场或使用带调试证书的 debug Profile。
-- 真机验收建议使用 debug 签名包；正式分发前用 release 包做一次 AGC 云测。
-
-## 4. 安装与启动
+## 4. 中继
 
 ```bash
-hdc list targets
-hdc -t 127.0.0.1:5561 install -r .local/remoteagent-debug-signed.hap
-hdc -t 127.0.0.1:5561 shell "aa start -a EntryAbility -b tech.zhongbei.remoteagent"
-# 截图（后缀必须是 .jpeg）
-hdc -t 127.0.0.1:5561 shell "snapshot_display -f /data/local/tmp/ra.jpeg"
-hdc -t 127.0.0.1:5561 file recv /data/local/tmp/ra.jpeg /tmp/ra.jpeg
+cd server/relay
+docker build -t remoteagent-relay .
+docker run -d --name remoteagent-relay --restart unless-stopped \
+  -p 127.0.0.1:8787:8787 \
+  -e RELAY_SECRET="$(openssl rand -hex 32)" \
+  -e PUBLIC_URL="https://ali.rwecho.top" \
+  remoteagent-relay
+python3 test_relay.py
 ```
 
-控件定位：
+Caddy 终止 TLS，只反代 `/agent/*`。必须保留 `Upgrade`/`Connection`/`Authorization`。不要改写 `Sec-WebSocket-Protocol`。
 
-```bash
-hdc -t 127.0.0.1:5561 shell "uitest dumpLayout -p /data/local/tmp/layout.json"
-hdc -t 127.0.0.1:5561 file recv /data/local/tmp/layout.json /tmp/layout.json
-```
+当前公网入口：`https://ali.rwecho.top/agent/health`。
 
-`bounds` 为物理 px；截图 px ÷ density = vp。图标占位以 `bounds` 为准，不靠目测。
+## 5. 端到端验收清单
 
-## 5. 静态自检
+- [ ] HAP `BUILD SUCCESSFUL`；`check-project.py` PASS。
+- [ ] 模拟器/真机安装、启动无崩溃。
+- [ ] 电脑插件 `bridge.log` 显示 `中继已连接`。
+- [ ] 手机扫码配对成功；控制台显示 `手机已连接`。
+- [ ] 工作台显示电脑真实 Workspace；切换工作区生效。
+- [ ] 派发一个只读任务；手机出现步骤，最终完成。
+- [ ] 派发含 `rm -f` 的任务；手机出现安全审批；批准后完成，拒绝后 DSH 收到失败结果。
+- [ ] 点击急停；DSH turn 被取消，手机显示中断。
+- [ ] 手机重启后设备保留、自动重连；电脑 DSH 重启后自动重连。
+- [ ] 自动化：DSH 创建任务 → 手机显示；暂停/运行；删除后消失。
+- [ ] 断网/中继重启：双方指数退避重连；不产生假任务。
+- [ ] 弱网/高延迟下心跳与 RTT 展示正常。
 
-改动 UI/资源/路由后运行：
+## 6. AppGallery 上架注意
 
-```bash
-python3 scripts/check-project.py
-# 期望：结论：PASS
-```
+- 隐私政策、用户协议、SDK 清单、权限说明必须与真实行为一致（不要声称未实现的 Push/云端存储）。
+- `ACCESS_BIOMETRIC` 用于高危审批；麦克风仅语音输入；网络用于中继。
+- 首次启动不再加载演示数据；必须显示配对引导。
+- 会员订阅需要 AGC 配置 `remoteagent_pro_monthly`/`remoteagent_pro_yearly`，并在服务端校验 JWS/订阅通知。
+- 手机与电脑端是配套服务：商店描述需明确电脑端安装 DeepSeek Harness 插件；审核员需要可复现的配对说明或体验视频。
+- 电脑端安装包（zip/脚本）不能包含签名材料或用户 token；二维码中的 pairing secret 属于一次性密钥。
 
-检查项：
+## 7. 已知未验证
 
-- 所有 `$r('app.color/media/string.*')` 引用存在；
-- 所有相对 import 指向真实文件；
-- `main_pages.json` 中的每个页面都存在；
-- 明暗色板 key 完全一致；
-- module.json5 引用的 Ability / Form / Backup 源文件存在。
-
-## 6. 平台能力配置
-
-### 6.1 IAP（自动续期订阅）
-
-在 AGC：
-
-1. `应用内支付 > 订阅` 创建两个商品：
-   - `remoteagent_pro_monthly`（¥24/月）
-   - `remoteagent_pro_yearly`（¥138/年）
-2. 商品类型选择“自动续期订阅”，与 `AppConstants.IAP_*` 保持一致。
-3. 在 AppGallery Connect 配置订阅通知回调（服务端校验权益）。
-4. 真机登录华为账号后可测试购买与“恢复购买”。
-
-未配置商品或设备无华为支付时，Pro 页会明确提示“当前设备不支持/商品不可用”，不会伪造权益。
-
-### 6.2 Live View Kit
-
-- 需在 AGC 申请实况窗权益，并在应用元数据中声明场景。
-- 未获权益时 `startLiveView` 返回 `1003500005`，应用自动降级为 App 内胶囊，不影响任务链路。
-- 测试要点：派活后按 Home → 状态栏胶囊；高危挂起时琥珀态；完成后自动收起。
-
-### 6.3 Scan Kit
-
-- 默认扫码界面是系统安全选择器，无需申请相机权限。
-- 模拟器可能没有扫码能力，配对页提供“使用演示配对码”走通流程。
-
-### 6.4 Core Speech Kit
-
-- 真机支持端侧中文识别；模拟器可能不支持，此时提示“请直接输入”，不会伪造转写。
-- 首次点击麦克风会请求 `ohos.permission.MICROPHONE`。
-
-### 6.5 User Authentication Kit
-
-- `ohos.permission.ACCESS_BIOMETRIC` 通常由系统直接授予；首次高危审批会拉起系统生物认证控件，而不是普通权限弹窗。
-- 未录入生物特征时自动退到锁屏密码；设备完全不支持时提示并允许手动确认（演示设备兜底）。
-- 真机验收请验证：取消 / 失败 / 成功 / 超时四条路径。
-
-### 6.6 服务卡片
-
-- 添加桌面卡片：桌面长按 → 服务卡片 → 随手派 → 一键派活。
-- 点击快捷胶囊会带 `menuCode=dispatch&templateId=clean|mail|build` 拉起主 Ability。
-- 卡片数据来自 `WidgetPublisher` 写入的 Preferences 快照，主进程每次任务状态变化会推送更新。
-
-## 7. 常见问题
-
-| 现象 | 原因 | 处理 |
-| :--- | :--- | :--- |
-| 安装报 9568332 | HAP 未签名 / 签名不一致 | 使用 debug 签名包 |
-| 安装报 9568322 | release profile 不可直装 | 走应用市场或 debug profile |
-| Pro 页按钮灰 | IAP 不支持或商品未配置 | 检查 AGC 商品 ID 与设备华为服务 |
-| 实况窗无反应 | 无实况窗权益 / 用户关闭开关 | 查看 hilog `RemoteLiveView`，应用内胶囊仍可用 |
-| 语音提示不可用 | 模拟器无端侧语音服务 | 直接输入文字 |
-| 扫码无结果 | 模拟器无相机 / 非随手派二维码 | 使用演示配对码 |
-| 主题切换后启动页仍闪白 | 首帧主题读取失败 | 检查 Preferences 中 `settings_json` 是否损坏 |
-| 首次启动无演示电脑 | 已执行过抹除 / 演示数据被吊销 | 派活空态点「恢复演示数据」 |
-
-## 8. 发布前检查
-
-- [ ] `AppScope/app.json5` 版本号、`versionCode`、图标与标签正确
-- [ ] 隐私政策 / 用户协议 / 会员协议 / 个人信息清单 / 第三方共享清单为最新版本
-- [ ] 协议中的运营者名称、注册地址、在线隐私政策 URL、ICP 备案号替换为真实资质（当前为占位）
-- [ ] 首启隐私弹窗可拒绝退出，同意按钮独立、默认不勾选
-- [ ] 权限最小化：麦克风与生物识别仅在触发场景申请
-- [ ] Pro 页有「恢复购买」与《会员服务协议》
-- [ ] 图标占位 ≥ 8vp（推荐 ≥12vp），所有 SVG 固定 16vp
-- [ ] 深色模式全页面无白底/黑字错配
-- [ ] 服务卡片 2×2 / 2×4 均不截断
-- [ ] 平板/折叠屏断点无横向溢出
-- [ ] 审计日志、抹除数据、导出备份可用
-- [ ] 崩溃/日志中无明文 API Key、token 与文件路径
-- [ ] 在不支持 HUKS 的环境下保存密钥应失败并提示，而不是写入可逆包装
+- 真实相机扫码（模拟器无相机）；当前已验证“粘贴配对链接”路径。
+- Windows 电脑端脚本实机运行。
+- AppGallery 审核与正式签名 HAP。
+- 多区域 relay 与大规模压测。

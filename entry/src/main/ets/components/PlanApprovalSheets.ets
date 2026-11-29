@@ -338,7 +338,7 @@ export struct ApprovalSheet {
               .fontSize(11)
               .fontColor($r('app.color.text_secondary'))
             Blank()
-            Text('仅移入系统回收站')
+            Text('单次授权 · 仅对该命令生效')
               .fontSize(10)
               .fontColor($r('app.color.text_muted'))
           }

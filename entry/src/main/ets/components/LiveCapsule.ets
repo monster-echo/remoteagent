@@ -21,7 +21,7 @@ export struct LiveCapsule {
     if (this.task.status === 'awaiting_plan_confirm') return '待确认计划';
     if (this.task.status === 'awaiting_risk_approval') return '待审批';
     if (this.task.status === 'completed') return '已完成';
-    if (this.task.status === 'stopped') return '已急停';
+    if (this.task.status === 'stopped') return '已中断';
     if (this.task.status === 'failed') return '已中断';
     return `${this.task.progress}%`;
   }

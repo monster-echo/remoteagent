@@ -272,7 +272,7 @@ struct ProStorePage {
           Column() {
             this.benefitRow('绑定电脑数量', '1 台', '5 台', '公司电脑 + 家中电脑同时在线')
             this.benefitRow('官方模型每日任务', '5 次', '无限次', 'BYOK / Ollama 不限次且永久免费')
-            this.benefitRow('定时自动化（Cron）', '—', '即将开放', '执行内核随 remoteagentd 版本逐步上线')
+            this.benefitRow('自动化任务', '运行 / 暂停', '已支持', '由电脑端 DeepSeek Harness Schedule 管理')
             this.benefitRow('MCP 扩展与产物回传', '基础', '全套', '产物与高清截图加密回传，单文件额度以任务页提示为准')
             Column() {
               Row({ space: 10 }) {
@@ -329,7 +329,7 @@ struct ProStorePage {
                 .fontSize(15)
                 .fontWeight(FontWeight.Bold)
                 .fontColor($r('app.color.text_primary'))
-              Text('可绑定 5 台电脑，官方模型额度不限次；定时自动化将随守护进程版本开放。')
+              Text('可绑定 5 台电脑与更多工作区；自动化由电脑端 DSH 执行。')
                 .fontSize(11)
                 .lineHeight(17)
                 .fontColor($r('app.color.text_secondary'))

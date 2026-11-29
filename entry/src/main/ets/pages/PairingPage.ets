@@ -1,65 +1,31 @@
 import { common } from '@kit.AbilityKit';
 import { promptAction } from '@kit.ArkUI';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { scanBarcode, scanCore } from '@kit.ScanKit';
 import { BusinessError } from '@kit.BasicServicesKit';
-import { AppConstants } from '../common/Constants';
-import { Formatters } from '../common/Formatters';
-import { Layout } from '../common/Layout';
-import { DevicePlatform, PairedDevice } from '../common/Types';
+import { PairingService, ParsedPairing } from '../services/PairingService';
 import { AppStore, PairOutcome } from '../services/AppStore';
-import { ParsedPairing, PairingService } from '../services/PairingService';
+import { PairedDevice } from '../common/Types';
+import { Formatters } from '../common/Formatters';
 import { PrimaryButton, StatusDot } from '../components/CommonUi';
 import { DetailHeader } from '../components/NavHeader';
 
-/** P04 扫码配对：扫描 → 双端安全码核对 → 互签设备证书。 */
+/** Connect a real DeepSeek Harness PC through the RemoteAgent relay. */
 @Entry
 @ComponentV2
 struct PairingPage {
   @Local store: AppStore = AppStore.getInstance();
   @Local step: number = 0;
+  @Local link: string = '';
   @Local parsed: ParsedPairing | null = null;
-  @Local boundDevice: PairedDevice | null = null;
-  @Local scanOffset: number = 10;
   @Local scanning: boolean = false;
-  private scanTimer: number = -1;
-
-  aboutToAppear(): void {
-    this.scanTimer = setInterval(() => {
-      if (this.step === 0) {
-        this.scanOffset = this.scanOffset > 20 ? 10 : 150;
-      }
-    }, 1200);
-  }
-
-  aboutToDisappear(): void {
-    if (this.scanTimer >= 0) {
-      clearInterval(this.scanTimer);
-      this.scanTimer = -1;
-    }
-  }
+  @Local pairing: boolean = false;
+  @Local errorMessage: string = '';
+  @Local boundDevice: PairedDevice | null = null;
 
   onBackPress(): boolean {
     this.getUIContext().getRouter().back();
     return true;
-  }
-
-  private defaultDirsText(platform: DevicePlatform): string {
-    const dirs = PairingService.defaultDirs(platform);
-    let text = '';
-    for (let i = 0; i < dirs.length; i++) {
-      if (i > 0) text += ' / ';
-      text += dirs[i].path;
-    }
-    return text;
-  }
-
-  private deviceDirsText(device: PairedDevice): string {
-    let text = '';
-    for (let i = 0; i < device.sandboxDirs.length; i++) {
-      if (i > 0) text += ' / ';
-      text += device.sandboxDirs[i].path;
-    }
-    return text.length > 0 ? text : '未授权';
   }
 
   private toast(message: string): void {
@@ -70,7 +36,7 @@ struct PairingPage {
     }
   }
 
-  private async startScan(): Promise<void> {
+  private async scan(): Promise<void> {
     if (this.scanning) return;
     this.scanning = true;
     try {
@@ -83,14 +49,29 @@ struct PairingPage {
       const result = await scanBarcode.startScanForResult(context, options);
       this.scanning = false;
       if (result && result.originalValue) {
+        this.link = result.originalValue;
         this.handlePayload(result.originalValue);
       }
     } catch (e) {
       this.scanning = false;
       const err = e as BusinessError;
-      if (err.code !== undefined && err.code !== 0) {
-        this.toast('扫码未完成，可使用演示配对码继续');
+      if (err.code !== undefined && err.code !== 0) this.toast('扫码未完成，可粘贴电脑端配对链接');
+    }
+  }
+
+  private async paste(): Promise<void> {
+    try {
+      const board = pasteboard.getSystemPasteboard();
+      const data = await board.getData();
+      const text = data.getPrimaryText();
+      if (text && text.length > 0) {
+        this.link = text;
+        this.handlePayload(text);
+      } else {
+        this.toast('剪贴板没有文本');
       }
+    } catch (_e) {
+      this.toast('无法读取剪贴板，请手动粘贴');
     }
   }
 
@@ -104,23 +85,23 @@ struct PairingPage {
     this.step = 1;
   }
 
-  private useDemoPayload(): void {
-    this.handlePayload(PairingService.demoPayload());
-  }
-
-  private bind(): void {
-    if (this.parsed === null) return;
-    const outcome: PairOutcome = this.store.pairDevice(this.parsed);
+  private async connect(): Promise<void> {
+    if (this.pairing) return;
+    if (this.parsed === null) {
+      this.handlePayload(this.link);
+      return;
+    }
+    this.pairing = true;
+    this.errorMessage = '';
+    const outcome: PairOutcome = await this.store.pairWithLink(this.link);
+    this.pairing = false;
     if (!outcome.ok) {
+      this.errorMessage = outcome.message;
       if (outcome.limitReached) {
         this.getUIContext().showAlertDialog({
           title: '设备数量已达上限',
           message: outcome.message,
-          primaryButton: {
-            value: '稍后再说',
-            action: () => {
-            }
-          },
+          primaryButton: { value: '稍后再说', action: () => {} },
           secondaryButton: {
             value: '升级 Pro',
             fontColor: $r('app.color.text_primary'),
@@ -137,361 +118,269 @@ struct PairingPage {
   }
 
   @Builder
-  stepIndicator(index: number, label: string) {
-    Column({ space: 5 }) {
+  hero() {
+    Column({ space: 12 }) {
       Row() {
-        if (index < this.step) {
-          Image($r('app.media.ic_check'))
-            .width(12)
-            .height(12)
-            .fillColor($r('app.color.action_primary_fg'))
-        } else {
-          Text(`${index + 1}`)
-            .fontSize(10)
-            .fontColor(index === this.step ? $r('app.color.action_primary_fg') : $r('app.color.text_muted'))
-        }
+        Image($r('app.media.ic_terminal'))
+          .width(22)
+          .height(22)
+          .fillColor($r('app.color.action_primary_fg'))
       }
-      .width(22)
-      .height(22)
-      .borderRadius(11)
-      .backgroundColor(index <= this.step ? $r('app.color.action_primary_bg') : $r('app.color.fill_subtle'))
+      .width(46)
+      .height(46)
+      .borderRadius(14)
+      .backgroundColor($r('app.color.action_primary_bg'))
       .justifyContent(FlexAlign.Center)
 
-      Text(label)
-        .fontSize(10)
-        .fontColor(index === this.step ? $r('app.color.text_primary') : $r('app.color.text_muted'))
-    }
-    .layoutWeight(1)
-  }
-
-  @Builder
-  stepHeader() {
-    Row({ space: 4 }) {
-      this.stepIndicator(0, '扫码')
-      Row()
-        .height(1)
-        .layoutWeight(0.4)
-        .backgroundColor($r('app.color.fill_strong'))
-      this.stepIndicator(1, '核对安全码')
-      Row()
-        .height(1)
-        .layoutWeight(0.4)
-        .backgroundColor($r('app.color.fill_strong'))
-      this.stepIndicator(2, '完成')
-    }
-    .width('100%')
-    .padding({ top: 4, bottom: 8 })
-  }
-
-  @Builder
-  scanBox() {
-    Stack({ alignContent: Alignment.Top }) {
-      Column({ space: 10 }) {
-        Image($r('app.media.ic_scan'))
-          .width(46)
-          .height(46)
-          .fillColor($r('app.color.text_muted'))
-        Text('将电脑端 remoteagentd 的配对二维码放入取景框')
-          .fontSize(12)
-          .fontColor($r('app.color.text_muted'))
-          .textAlign(TextAlign.Center)
-          .padding({ left: 24, right: 24 })
-      }
-      .width('100%')
-      .height(220)
-      .justifyContent(FlexAlign.Center)
-
-      Row()
-        .width('86%')
-        .height(1.5)
-        .backgroundColor($r('app.color.text_primary'))
-        .opacity(0.5)
-        .translate({ y: this.scanOffset })
-        .animation({ duration: 1100, curve: Curve.EaseInOut })
-    }
-    .width('100%')
-    .height(220)
-    .borderRadius(18)
-    .backgroundColor($r('app.color.bg_surface'))
-    .border({ width: 1, color: $r('app.color.border_subtle') })
-    .clip(true)
-  }
-
-  @Builder
-  scanStep() {
-    Column({ space: 16 }) {
-      Row({ space: 8 }) {
-        Text('扫码配对')
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
-        StatusDot({ tone: 'online' })
-        Blank()
-        Text('120s 有效')
-          .fontSize(11)
-          .fontColor($r('app.color.text_muted'))
-      }
-      .width('100%')
-
-      this.scanBox()
-
-      Column({ space: 10 }) {
-        InfoLine({ label: '密钥协商', value: AppConstants.E2EE_KEX })
-        InfoLine({ label: '身份签名', value: AppConstants.E2EE_SIGN_ALG })
-        InfoLine({ label: '会话加密', value: AppConstants.E2EE_CIPHER })
-        InfoLine({ label: '证书存储', value: '鸿蒙 Asset Store / HUKS', last: true })
-      }
-      .width('100%')
-      .padding({ left: 14, right: 14 })
-      .borderRadius(16)
-      .backgroundColor($r('app.color.bg_surface'))
-      .border({ width: 0.5, color: $r('app.color.border_subtle') })
-
-      PrimaryButton({
-        label: this.scanning ? '正在调起系统扫码…' : '扫描电脑端二维码',
-        busy: this.scanning,
-        onTap: () => this.startScan()
-      })
-
-      Button('使用演示配对码继续')
-        .width('100%')
-        .height(40)
-        .fontSize(13)
+      Text('连接你的电脑')
+        .fontSize(24)
+        .fontWeight(FontWeight.Bold)
         .fontColor($r('app.color.text_primary'))
-        .backgroundColor($r('app.color.fill_subtle'))
-        .borderRadius(20)
-        .onClick(() => this.useDemoPayload())
-
-      Row({ space: 6 }) {
-        Image($r('app.media.ic_info'))
-          .width(13)
-          .height(13)
-          .fillColor($r('app.color.text_muted'))
-        Text('未部署电脑端时，演示配对码只走通手机端流程，不会连接真实电脑')
-          .fontSize(10)
-          .lineHeight(15)
-          .fontColor($r('app.color.text_muted'))
-          .layoutWeight(1)
-      }
-      .width('100%')
+        .width('100%')
+      Text('电脑端运行 DeepSeek Harness，安装「随手派」插件后打开本地控制台。手机扫码或粘贴配对链接，即可在电脑上创建真实的 DSH 会话。')
+        .fontSize(13)
+        .lineHeight(21)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
     }
     .width('100%')
+    .alignItems(HorizontalAlign.Start)
   }
 
   @Builder
-  verifyStep() {
-    if (this.parsed !== null) {
-      Column({ space: 16 }) {
-        Text('核对双端安全码')
-          .fontSize(18)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.text_primary'))
-          .width('100%')
-
-        Column({ space: 6 }) {
-          Text(this.parsed!.deviceName)
-            .fontSize(17)
+  scanCard() {
+    Column({ space: 12 }) {
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 9 }) {
+          if (this.scanning) {
+            LoadingProgress().width(18).height(18).color($r('app.color.action_primary_fg'))
+          } else {
+            Image($r('app.media.ic_scan')).width(18).height(18).fillColor($r('app.color.action_primary_fg'))
+          }
+          Text(this.scanning ? '正在打开相机…' : '扫描电脑端二维码')
+            .fontSize(15)
             .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.text_primary'))
-          Text(this.parsed!.platform === 'harmony_pc' ? 'HarmonyOS PC' :
-            (this.parsed!.platform === 'windows' ? 'Windows' : 'macOS'))
-            .fontSize(11)
-            .fontColor($r('app.color.text_secondary'))
-          Text(PairingService.sasDisplay(this.parsed!.sas))
-            .fontSize(38)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
-            .letterSpacing(2)
-            .margin({ top: 10, bottom: 4 })
-          Text('请确认电脑端显示的安全码与之完全一致')
-            .fontSize(11)
-            .fontColor($r('app.color.text_secondary'))
+            .fontColor($r('app.color.action_primary_fg'))
         }
+      }
+      .width('100%')
+      .height(48)
+      .borderRadius(24)
+      .backgroundColor($r('app.color.action_primary_bg'))
+      .enabled(!this.scanning)
+      .onClick(() => this.scan())
+
+      Row({ space: 10 }) {
+        Row().height(0.5).layoutWeight(1).backgroundColor($r('app.color.divider'))
+        Text('或粘贴配对链接').fontSize(11).fontColor($r('app.color.text_muted'))
+        Row().height(0.5).layoutWeight(1).backgroundColor($r('app.color.divider'))
+      }
+      .width('100%')
+
+      TextArea({ text: this.link, placeholder: 'remoteagent://pair?...' })
         .width('100%')
-        .padding(20)
-        .borderRadius(18)
-        .backgroundColor($r('app.color.bg_surface'))
-        .border({ width: 0.5, color: $r('app.color.border_subtle') })
-        .alignItems(HorizontalAlign.Center)
+        .height(84)
+        .fontSize(12)
+        .fontFamily('monospace')
+        .fontColor($r('app.color.text_primary'))
+        .placeholderColor($r('app.color.text_muted'))
+        .backgroundColor($r('app.color.bg_elevated'))
+        .borderRadius(12)
+        .padding(12)
+        .onChange((value: string) => { this.link = value; })
 
-        Column({ space: 10 }) {
-          InfoLine({ label: '设备指纹', value: Formatters.shortHash(this.parsed!.publicKeyFingerprint), mono: true })
-          InfoLine({ label: '局域网直连', value: this.parsed!.lanHint ? this.parsed!.lanHint : '未通告（走加密中继）', mono: true })
-          InfoLine({ label: '沙箱目录', value: this.defaultDirsText(this.parsed!.platform) })
-          InfoLine({ label: '双端确认', value: '6 位安全码目视一致', last: true })
-        }
-        .width('100%')
-        .padding({ left: 14, right: 14 })
-        .borderRadius(16)
-        .backgroundColor($r('app.color.bg_surface'))
-        .border({ width: 0.5, color: $r('app.color.border_subtle') })
-
-        PrimaryButton({ label: '核对一致并绑定', onTap: () => this.bind() })
-
-        Button('重新扫码')
-          .width('100%')
-          .height(40)
+      Row({ space: 10 }) {
+        Button('从剪贴板粘贴')
+          .layoutWeight(1)
+          .height(38)
           .fontSize(13)
           .fontColor($r('app.color.text_primary'))
           .backgroundColor($r('app.color.fill_subtle'))
-          .borderRadius(20)
-          .onClick(() => {
-            this.parsed = null;
-            this.step = 0;
-          })
-
-        Row({ space: 6 }) {
-          Image($r('app.media.ic_shield'))
-            .width(13)
-            .height(13)
-            .fillColor($r('app.color.text_muted'))
-          Text('绑定后双方互签 Ed25519 设备证书，任一端可随时单方面吊销')
-            .fontSize(10)
-            .lineHeight(15)
-            .fontColor($r('app.color.text_muted'))
-            .layoutWeight(1)
-        }
-        .width('100%')
+          .borderRadius(19)
+          .onClick(() => this.paste())
+        Button(this.parsed !== null ? '继续' : '解析链接')
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.action_primary_fg'))
+          .backgroundColor($r('app.color.action_primary_bg'))
+          .borderRadius(19)
+          .enabled(this.link.length > 0 && !this.pairing)
+          .onClick(() => this.handlePayload(this.link))
       }
       .width('100%')
     }
+    .width('100%')
+    .padding(18)
+    .borderRadius(20)
+    .backgroundColor($r('app.color.bg_surface'))
+    .border({ width: 0.5, color: $r('app.color.border_subtle') })
   }
 
   @Builder
-  successStep() {
-    if (this.boundDevice !== null) {
-      Column({ space: 16 }) {
-        Column({ space: 10 }) {
-          Column() {
-            Image($r('app.media.ic_check'))
-              .width(30)
-              .height(30)
-              .fillColor($r('app.color.action_primary_fg'))
+  confirmCard() {
+    if (this.parsed !== null) {
+      Column({ space: 14 }) {
+        Row({ space: 10 }) {
+          StatusDot({ tone: 'online' })
+          Column({ space: 2 }) {
+            Text(this.parsed!.deviceName)
+              .fontSize(16)
+              .fontWeight(FontWeight.Bold)
+              .fontColor($r('app.color.text_primary'))
+            Text(`${this.parsed!.platform} · 配对码 ${PairingService.sasDisplay(this.parsed!.sas)}`)
+              .fontSize(11)
+              .fontColor($r('app.color.text_secondary'))
           }
-          .width(64)
-          .height(64)
-          .borderRadius(32)
-          .backgroundColor($r('app.color.action_primary_bg'))
-          .justifyContent(FlexAlign.Center)
-
-          Text('已完成加密配对')
-            .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor($r('app.color.text_primary'))
-          Text(this.boundDevice!.deviceName)
-            .fontSize(13)
-            .fontColor($r('app.color.text_secondary'))
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1)
+          Image($r('app.media.ic_check')).width(16).height(16).fillColor($r('app.color.dot_online'))
         }
         .width('100%')
-        .padding(24)
-        .borderRadius(18)
-        .backgroundColor($r('app.color.bg_surface'))
-        .border({ width: 0.5, color: $r('app.color.border_subtle') })
-        .alignItems(HorizontalAlign.Center)
 
-        Column({ space: 10 }) {
-          InfoLine({ label: '连接模式', value: this.boundDevice!.modeLabel() })
-          InfoLine({ label: '设备证书', value: Formatters.shortHash(this.boundDevice!.certificateSerial), mono: true })
-          InfoLine({ label: '公钥指纹', value: Formatters.shortHash(this.boundDevice!.publicKeyFingerprint), mono: true })
-          InfoLine({ label: '授权目录', value: this.deviceDirsText(this.boundDevice!), last: true })
+        Text('配对后手机与电脑之间使用 AES-256-GCM 端到端加密。中继只转发密文，看不到任务、文件或模型输出。')
+          .fontSize(12)
+          .lineHeight(19)
+          .fontColor($r('app.color.text_secondary'))
+          .width('100%')
+          .padding(12)
+          .borderRadius(12)
+          .backgroundColor($r('app.color.bg_elevated'))
+
+        if (this.errorMessage.length > 0) {
+          Text(this.errorMessage)
+            .fontSize(11)
+            .lineHeight(17)
+            .fontColor($r('app.color.dot_danger'))
+            .width('100%')
         }
-        .width('100%')
-        .padding({ left: 14, right: 14 })
-        .borderRadius(16)
-        .backgroundColor($r('app.color.bg_surface'))
-        .border({ width: 0.5, color: $r('app.color.border_subtle') })
 
         PrimaryButton({
-          label: '开始派活',
-          onTap: () => this.getUIContext().getRouter().back()
+          label: this.pairing ? '正在配对…' : '确认配对并连接',
+          busy: this.pairing,
+          isEnabled: !this.pairing,
+          onTap: () => this.connect()
         })
-
-        Button('再配一台')
-          .width('100%')
-          .height(40)
-          .fontSize(13)
-          .fontColor($r('app.color.text_primary'))
-          .backgroundColor($r('app.color.fill_subtle'))
-          .borderRadius(20)
-          .onClick(() => {
-            this.boundDevice = null;
-            this.parsed = null;
-            this.step = 0;
-          })
       }
       .width('100%')
+      .padding(18)
+      .borderRadius(20)
+      .backgroundColor($r('app.color.bg_surface'))
+      .border({ width: 0.5, color: $r('app.color.border_subtle') })
     }
+  }
+
+  @Builder
+  successCard() {
+    Column({ space: 14 }) {
+      Row({ space: 10 }) {
+        StatusDot({ tone: 'online' })
+        Text('已连接')
+          .fontSize(18)
+          .fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.text_primary'))
+      }
+      .width('100%')
+
+      Text(this.boundDevice !== null ? this.boundDevice.deviceName : '电脑')
+        .fontSize(14)
+        .fontColor($r('app.color.text_primary'))
+        .width('100%')
+      Text(this.store.bridgeState === 'online' ? '中继在线 · 可以开始派活' : '已保存凭证，正在建立加密连接…')
+        .fontSize(12)
+        .fontColor($r('app.color.text_secondary'))
+        .width('100%')
+
+      PrimaryButton({
+        label: '开始使用',
+        onTap: () => this.getUIContext().getRouter().back()
+      })
+    }
+    .width('100%')
+    .padding(20)
+    .borderRadius(20)
+    .backgroundColor($r('app.color.bg_surface'))
+    .border({ width: 0.5, color: $r('app.color.border_subtle') })
+  }
+
+  @Builder
+  steps() {
+    Row({ space: 6 }) {
+      this.stepDot(0, '扫码')
+      Row().height(1).layoutWeight(1).backgroundColor($r('app.color.fill_strong'))
+      this.stepDot(1, '确认')
+      Row().height(1).layoutWeight(1).backgroundColor($r('app.color.fill_strong'))
+      this.stepDot(2, '连接')
+    }
+    .width('100%')
+    .padding({ top: 4, bottom: 14 })
+  }
+
+  @Builder
+  stepDot(index: number, label: string) {
+    Column({ space: 5 }) {
+      Row()
+        .width(7)
+        .height(7)
+        .borderRadius(4)
+        .backgroundColor(index <= this.step ? $r('app.color.text_primary') : $r('app.color.fill_strong'))
+      Text(label)
+        .fontSize(10)
+        .fontColor(index <= this.step ? $r('app.color.text_primary') : $r('app.color.text_muted'))
+    }
+    .width(52)
   }
 
   build() {
     Column() {
       DetailHeader({
-        title: '扫码配对',
-        subtitle: '端到端加密 · 无需填写 IP 与密码',
+        title: '连接电脑',
+        subtitle: 'DeepSeek Harness · 端到端加密',
         onBack: () => this.getUIContext().getRouter().back()
       })
-
       Scroll() {
-        Column({ space: 16 }) {
-          this.stepHeader()
+        Column({ space: 14 }) {
+          this.steps()
           if (this.step === 0) {
-            this.scanStep()
+            this.hero()
+            this.scanCard()
           } else if (this.step === 1) {
-            this.verifyStep()
+            this.confirmCard()
           } else {
-            this.successStep()
+            this.successCard()
           }
-          Row().height(24)
+          if (this.step === 0) {
+            Column({ space: 6 }) {
+              Text('电脑端准备')
+                .fontSize(12)
+                .fontWeight(FontWeight.Bold)
+                .fontColor($r('app.color.text_primary'))
+              Text('1. 安装并启动 DeepSeek Harness\n2. 安装「随手派 RemoteAgent」插件\n3. 打开插件控制台，显示 6 位配对码\n4. 手机扫码，或复制配对链接粘贴到上方')
+                .fontSize(12)
+                .lineHeight(21)
+                .fontColor($r('app.color.text_secondary'))
+            }
+            .width('100%')
+            .padding(16)
+            .borderRadius(16)
+            .backgroundColor($r('app.color.bg_elevated'))
+            .alignItems(HorizontalAlign.Start)
+          }
+          Row().height(20)
         }
         .width('100%')
-        .constraintSize({ maxWidth: 560 })
-        .padding({ left: Layout.gutter(this.store.currentBreakpoint), right: Layout.gutter(this.store.currentBreakpoint), top: 4 })
+        .padding({ left: 20, right: 20, top: 6 })
+        .alignItems(HorizontalAlign.Start)
       }
-      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%')
-      .constraintSize({ maxWidth: 560 })
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
     }
     .width('100%')
     .height('100%')
-    .alignItems(HorizontalAlign.Center)
     .backgroundColor($r('app.color.bg_canvas'))
-  }
-}
-
-@ComponentV2
-struct InfoLine {
-  @Param label: string = '';
-  @Param value: string = '';
-  @Param mono: boolean = false;
-  @Param last: boolean = false;
-
-  build() {
-    Column() {
-      Row({ space: 12 }) {
-        Text(this.label)
-          .fontSize(12)
-          .fontColor($r('app.color.text_secondary'))
-        Blank()
-        Text(this.value)
-          .fontSize(12)
-          .fontFamily(this.mono ? 'monospace' : 'HarmonyOS Sans')
-          .fontColor($r('app.color.text_primary'))
-          .textAlign(TextAlign.End)
-          .maxLines(2)
-      }
-      .width('100%')
-      .padding({ top: 10, bottom: 10 })
-
-      if (!this.last) {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor($r('app.color.divider'))
-      }
-    }
-    .width('100%')
   }
 }

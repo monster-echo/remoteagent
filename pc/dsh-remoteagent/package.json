@@ -1,0 +1,27 @@
+{
+  "name": "@zhongbei/dsh-remoteagent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "RemoteAgent PC bridge for DeepSeek Harness: workspaces, sessions, phone approvals, automations.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "panel.html",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "qrcode.js",
+    "LICENSE-qrcode"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

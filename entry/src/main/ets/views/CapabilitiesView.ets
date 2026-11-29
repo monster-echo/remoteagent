@@ -1,342 +1,329 @@
-import { promptAction } from '@kit.ArkUI';
 import { BreakpointType } from '../common/Constants';
+import { DshAutomation, DshSession, DshWorkspace } from '../common/DshTypes';
+import { Formatters } from '../common/Formatters';
 import { Layout } from '../common/Layout';
-import { McpTool, WorkflowTemplate } from '../common/Types';
-import { WORKFLOW_CATALOG } from '../common/WorkflowCatalog';
 import { AppStore } from '../services/AppStore';
-import {
-  Chevron,
-  GroupCard,
-  ListRow,
-  RiskPill,
-  SectionHeader,
-  SegmentedControl,
-  StatusDot
-} from '../components/CommonUi';
+import { Chevron, EmptyHint, SectionHeader, SegmentedControl, StatusDot } from '../components/CommonUi';
 import { TabHeader } from '../components/NavHeader';
 
-/** Tab 2「能力」：内置工作流 + MCP 权限沙箱，两段式原生列表。 */
+/** Tab 2「工作区」：DSH Workspaces / Sessions / Automation tasks. */
 @ComponentV2
 export struct CapabilitiesView {
   @Param breakpoint: BreakpointType = 'sm';
-  @Param onRunWorkflow: (templateId: string) => void = (_templateId: string) => {};
-  @Param onOpenMcp: (toolId: string) => void = (_toolId: string) => {};
+  @Param onOpenTask: (taskId: string) => void = (_taskId: string) => {};
+  @Param onOpenPairing: () => void = () => {};
+  @Param onReconnect: () => void = () => {};
   @Param onOpenE2ee: () => void = () => {};
+  @Param onRunAutomation: (automationId: string) => void = (_id: string) => {};
+  @Param onToggleAutomation: (automationId: string, active: boolean) => void = (_id: string, _active: boolean) => {};
   @Param onRequirePro: () => void = () => {};
   @Local store: AppStore = AppStore.getInstance();
   @Local segment: number = 0;
-  @Local query: string = '';
 
-  private workflows(): WorkflowTemplate[] {
-    const q = this.query.trim().toLowerCase();
-    if (q.length === 0) return WORKFLOW_CATALOG;
-    const out: WorkflowTemplate[] = [];
-    for (let i = 0; i < WORKFLOW_CATALOG.length; i++) {
-      const w = WORKFLOW_CATALOG[i];
-      if (w.title.toLowerCase().includes(q) || w.scope.toLowerCase().includes(q) ||
-        w.subtitle.toLowerCase().includes(q)) {
-        out.push(w);
+  private sessionsOfWorkspace(): DshSession[] {
+    const out: DshSession[] = [];
+    for (let i = 0; i < this.store.sessions.length && out.length < 12; i++) {
+      const item = this.store.sessions[i];
+      if (this.store.currentWorkspaceId.length === 0 || item.workspaceId === this.store.currentWorkspaceId) {
+        out.push(item);
       }
     }
     return out;
   }
 
-  private mcpTools(): McpTool[] {
-    const q = this.query.trim().toLowerCase();
-    if (q.length === 0) return this.store.mcpTools;
-    const out: McpTool[] = [];
-    for (let i = 0; i < this.store.mcpTools.length; i++) {
-      const tool = this.store.mcpTools[i];
-      if (tool.name.toLowerCase().includes(q) || tool.detail.toLowerCase().includes(q) ||
-        tool.permission.toLowerCase().includes(q)) {
-        out.push(tool);
-      }
+  private workspaceSessions(workspaceId: string): number {
+    let count = 0;
+    for (let i = 0; i < this.store.sessions.length; i++) {
+      if (this.store.sessions[i].workspaceId === workspaceId) count += 1;
     }
-    return out;
+    return count;
   }
 
-  private toast(message: string): void {
-    try {
-      promptAction.showToast({ message: message, duration: 1600 });
-    } catch (_e) {
-      // best-effort
+  @Builder
+  workspaceRow(workspace: DshWorkspace) {
+    Row({ space: 11 }) {
+      Column() {
+        Image($r('app.media.ic_folder'))
+          .width(16)
+          .height(16)
+          .fillColor(this.store.currentWorkspaceId === workspace.workspaceId ?
+            $r('app.color.action_primary_fg') : $r('app.color.text_secondary'))
+      }
+      .width(34)
+      .height(34)
+      .borderRadius(10)
+      .backgroundColor(this.store.currentWorkspaceId === workspace.workspaceId ?
+        $r('app.color.action_primary_bg') : $r('app.color.bg_elevated'))
+      .justifyContent(FlexAlign.Center)
+
+      Column({ space: 2 }) {
+        Text(workspace.title)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(workspace.path)
+          .fontSize(10)
+          .fontColor($r('app.color.text_muted'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      Text(`${this.workspaceSessions(workspace.workspaceId)} 会话`)
+        .fontSize(10)
+        .fontColor($r('app.color.text_muted'))
+      if (this.store.currentWorkspaceId === workspace.workspaceId) {
+        Image($r('app.media.ic_check'))
+          .width(14)
+          .height(14)
+          .fillColor($r('app.color.text_primary'))
+      } else {
+        Chevron()
+      }
+    }
+    .width('100%')
+    .height(58)
+    .padding({ left: 12, right: 12 })
+    .onClick(() => this.store.selectWorkspace(workspace.workspaceId))
+  }
+
+  @Builder
+  sessionRow(session: DshSession) {
+    Row({ space: 10 }) {
+      StatusDot({
+        tone: session.status === 'completed' ? 'online' :
+          (session.status === 'failed' ? 'danger' : (session.status === 'running' ? 'primary' : 'warning')),
+        pulsing: session.status === 'running' || session.status === 'awaiting_approval'
+      })
+      Column({ space: 2 }) {
+        Text(session.title)
+          .fontSize(14)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(`${session.statusLabel()} · ${session.stepCount} 个工具步骤 · ${Formatters.relative(session.updatedAt)}`)
+          .fontSize(10)
+          .fontColor($r('app.color.text_secondary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+      Chevron()
+    }
+    .width('100%')
+    .height(56)
+    .padding({ left: 12, right: 12 })
+    .onClick(() => this.onOpenTask(session.sessionId))
+  }
+
+  @Builder
+  automationRow(item: DshAutomation) {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        StatusDot({ tone: item.active ? 'online' : 'muted' })
+        Text(item.title)
+          .fontSize(14)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1)
+        Text(item.active ? '运行中' : '已暂停')
+          .fontSize(10)
+          .fontColor($r('app.color.text_muted'))
+      }
+      .width('100%')
+
+      Text(item.prompt)
+        .fontSize(11)
+        .lineHeight(17)
+        .fontColor($r('app.color.text_secondary'))
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+
+      Row({ space: 8 }) {
+        Text(item.schedule.length > 0 ? item.schedule : (item.nextAt > 0 ? Formatters.relative(item.nextAt) : '自定义'))
+          .fontSize(10)
+          .fontColor($r('app.color.text_muted'))
+          .layoutWeight(1)
+        Button('立即运行')
+          .height(28)
+          .fontSize(11)
+          .fontColor($r('app.color.text_primary'))
+          .backgroundColor($r('app.color.fill_subtle'))
+          .borderRadius(14)
+          .padding({ left: 10, right: 10 })
+          .onClick(() => this.onRunAutomation(item.automationId))
+        Button(item.active ? '暂停' : '恢复')
+          .height(28)
+          .fontSize(11)
+          .fontColor($r('app.color.text_primary'))
+          .backgroundColor($r('app.color.fill_subtle'))
+          .borderRadius(14)
+          .padding({ left: 10, right: 10 })
+          .onClick(() => this.onToggleAutomation(item.automationId, !item.active))
+      }
+      .width('100%')
+    }
+    .width('100%')
+    .padding(13)
+    .borderRadius(14)
+    .backgroundColor($r('app.color.bg_surface'))
+    .border({ width: 0.5, color: $r('app.color.border_subtle') })
+  }
+
+  @Builder
+  workspacesTab() {
+    if (this.store.bridgeState !== 'online') {
+      Column({ space: 10 }) {
+        Text(this.store.devices.length === 0 ? '还没有连接电脑' : '电脑未连接')
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.text_primary'))
+        Text(this.store.devices.length === 0 ?
+          '连接后，这里会显示 DeepSeek Harness 中真实打开的项目与历史会话。' :
+          '重新连接中继后，即可浏览电脑上的工作区与会话。')
+          .fontSize(12)
+          .lineHeight(19)
+          .fontColor($r('app.color.text_secondary'))
+        Button(this.store.devices.length === 0 ? '连接电脑' : '重新连接')
+          .height(36)
+          .fontSize(13)
+          .fontColor($r('app.color.action_primary_fg'))
+          .backgroundColor($r('app.color.action_primary_bg'))
+          .borderRadius(18)
+          .padding({ left: 16, right: 16 })
+          .onClick(() => {
+            if (this.store.devices.length === 0) this.onOpenPairing();
+            else this.onReconnect();
+          })
+      }
+      .width('100%')
+      .padding(20)
+      .borderRadius(18)
+      .backgroundColor($r('app.color.bg_surface'))
+      .border({ width: 0.5, color: $r('app.color.border_subtle') })
+      .alignItems(HorizontalAlign.Start)
+    } else {
+      Column({ space: 8 }) {
+        SectionHeader({ title: '电脑上的项目', trailing: `${this.store.workspaces.length} 个`, inset: 4 })
+        if (this.store.workspaces.length === 0) {
+          EmptyHint({ title: '电脑端还没有 DSH 项目', desc: '请在 DeepSeek Harness 中打开一个目录后再连接。' })
+        } else {
+          Column() {
+            ForEach(this.store.workspaces, (workspace: DshWorkspace) => {
+              this.workspaceRow(workspace)
+            }, (workspace: DshWorkspace) => workspace.workspaceId)
+          }
+          .width('100%')
+          .padding({ left: 2, right: 2 })
+          .borderRadius(14)
+          .backgroundColor($r('app.color.bg_surface'))
+          .border({ width: 0.5, color: $r('app.color.border_subtle') })
+        }
+      }
+      .width('100%')
+
+      Column({ space: 8 }) {
+        SectionHeader({
+          title: '会话',
+          trailing: `${this.sessionsOfWorkspace().length}`,
+          inset: 4
+        })
+        if (this.sessionsOfWorkspace().length === 0) {
+          EmptyHint({ title: '还没有会话', desc: '回到工作台派活，即可在这个工作区创建真实 DSH 会话。' })
+        } else {
+          Column() {
+            ForEach(this.sessionsOfWorkspace(), (session: DshSession) => {
+              this.sessionRow(session)
+            }, (session: DshSession) => session.sessionId)
+          }
+          .width('100%')
+          .padding({ left: 2, right: 2 })
+          .borderRadius(14)
+          .backgroundColor($r('app.color.bg_surface'))
+          .border({ width: 0.5, color: $r('app.color.border_subtle') })
+        }
+      }
+      .width('100%')
     }
   }
 
   @Builder
-  workflowRow(workflow: WorkflowTemplate, last: boolean) {
-    Column() {
-      Row({ space: 10 }) {
-        Column({ space: 2 }) {
-          Row({ space: 6 }) {
-            Text(workflow.title)
-              .fontSize(15)
-              .fontColor($r('app.color.text_primary'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-            if (workflow.highRisk) {
-              RiskPill({ level: 'L3_HIGH', text: '含审批' })
-            }
-          }
-          Text(workflow.subtitle)
-            .fontSize(11)
+  automationsTab() {
+    Column({ space: 8 }) {
+      SectionHeader({
+        title: '自动化任务',
+        trailing: `${this.store.automations.length}`,
+        inset: 4
+      })
+      if (this.store.automations.length === 0) {
+        Column({ space: 8 }) {
+          Text('还没有自动化任务')
+            .fontSize(13)
+            .fontColor($r('app.color.text_primary'))
+          Text('可在电脑端 DeepSeek Harness 的「Automation tasks」中创建定时任务，或让 DSH 帮你创建；这里会同步显示并支持运行、暂停。')
+            .fontSize(12)
+            .lineHeight(19)
             .fontColor($r('app.color.text_secondary'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
+        .width('100%')
+        .padding(18)
+        .borderRadius(16)
+        .backgroundColor($r('app.color.bg_surface'))
+        .border({ width: 0.5, color: $r('app.color.border_subtle') })
         .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-
-        Text(workflow.scope)
-          .fontSize(12)
-          .fontColor($r('app.color.text_secondary'))
-          .maxLines(1)
-        Chevron()
-      }
-      .width('100%')
-      .constraintSize({ minHeight: 58 })
-      .padding({ left: 16, right: 14, top: 10, bottom: 10 })
-      .onClick(() => this.onRunWorkflow(workflow.id))
-
-      if (!last) {
-        Row()
-          .width('100%')
-          .height(0.5)
-          .backgroundColor($r('app.color.divider'))
-          .margin({ left: 16 })
+      } else {
+        ForEach(this.store.automations, (item: DshAutomation) => {
+          this.automationRow(item)
+        }, (item: DshAutomation) => item.automationId)
       }
     }
     .width('100%')
   }
 
-  @Builder
-  automationRows() {
-    ListRow({
-      title: '定时任务',
-      subtitle: '每天 18:00 自动汇总工作日志（随守护进程开放）',
-      value: '即将开放',
-      onTap: () => this.onRequirePro()
-    })
-    ListRow({
-      title: '模板市场',
-      subtitle: '导入其他职场人的安全审核工作流',
-      value: '即将上线',
-      showChevron: false,
-      last: true,
-      onTap: () => this.toast('模板市场将在 V1.1 开放')
-    })
-  }
-
   build() {
     Column() {
-      Column() {
-        TabHeader({
-          title: '能力',
-          encrypting: false,
-          onLock: () => this.onOpenE2ee()
-        })
+      TabHeader({
+        title: '工作区',
+        encrypting: this.store.bridgeState === 'online',
+        onLock: () => this.onOpenE2ee()
+      }) {
       }
-      .width('100%')
-      .constraintSize({ maxWidth: Layout.contentMax(this.breakpoint) })
-
-      Column() {
-        Search({ value: this.query, placeholder: '搜索工作流或 MCP 能力' })
-          .width('100%')
-          .height(40)
-          .borderRadius(20)
-          .backgroundColor($r('app.color.fill_subtle'))
-          .placeholderFont({ size: 14 })
-          .textFont({ size: 14 })
-          .fontColor($r('app.color.text_primary'))
-          .placeholderColor($r('app.color.text_muted'))
-          .onChange((value: string) => {
-            this.query = value;
-          })
-
-        SegmentedControl({
-          options: ['常用工作流', 'MCP 权限沙箱'],
-          selected: this.segment,
-          onSelect: (index: number) => {
-            this.segment = index;
-          }
-        })
-          .margin({ top: 10 })
-      }
-      .width('100%')
-      .constraintSize({ maxWidth: Layout.listMax(this.breakpoint) })
-      .padding({ left: Layout.gutter(this.breakpoint), right: Layout.gutter(this.breakpoint) })
 
       Scroll() {
-        Column({ space: 12 }) {
+        Column({ space: 14 }) {
+          SegmentedControl({
+            options: ['工作区', '自动化'],
+            selected: this.segment,
+            onSelect: (index: number) => { this.segment = index; }
+          })
           if (this.segment === 0) {
-            Row() {
-              Text('内置工作流')
-                .fontSize(13)
-                .fontColor($r('app.color.text_secondary'))
-              Blank()
-              Text(`${this.workflows().length} 项`)
-                .fontSize(12)
-                .fontColor($r('app.color.text_muted'))
-            }
-            .width('100%')
-            .padding({ top: 6, bottom: 2 })
-
-            if (this.workflows().length > 0) {
-              Column() {
-                ForEach(this.workflows(), (workflow: WorkflowTemplate, index: number) => {
-                  this.workflowRow(workflow, index === this.workflows().length - 1)
-                }, (workflow: WorkflowTemplate) => workflow.id)
-              }
-              .width('100%')
-              .borderRadius(16)
-              .backgroundColor($r('app.color.bg_surface'))
-              .border({ width: 0.5, color: $r('app.color.border_subtle') })
-              .clip(true)
-            } else {
-              Column({ space: 4 }) {
-                Text('无匹配工作流')
-                  .fontSize(14)
-                  .fontColor($r('app.color.text_secondary'))
-                Text('试试「清理」「邮件」「构建」')
-                  .fontSize(11)
-                  .fontColor($r('app.color.text_muted'))
-              }
-              .width('100%')
-              .padding(24)
-            }
-
-            SectionHeader({ title: '自动化与扩展', inset: 0 })
-            GroupCard() {
-              this.automationRows()
-            }
-
-            Row({ space: 6 }) {
-              Image($r('app.media.ic_shield'))
-                .width(13)
-                .height(13)
-                .fillColor($r('app.color.text_muted'))
-              Text('所有工作流共用同一套目录白名单与 L1/L2/L3 风险分级')
-                .fontSize(10)
-                .fontColor($r('app.color.text_muted'))
-                .layoutWeight(1)
-            }
-            .width('100%')
-            .padding({ left: 2, top: 2 })
+            this.workspacesTab()
           } else {
-            Row() {
-              Text('电脑端 MCP 服务')
-                .fontSize(13)
-                .fontColor($r('app.color.text_secondary'))
-              Blank()
-              Text(`${this.store.mcpTools.length} 个 · 最小权限`)
-                .fontSize(12)
-                .fontColor($r('app.color.text_muted'))
-            }
-            .width('100%')
-            .padding({ top: 6, bottom: 2 })
-
-            Column() {
-              ForEach(this.mcpTools(), (tool: McpTool, index: number) => {
-                Column() {
-                  Row({ space: 10 }) {
-                    Column({ space: 2 }) {
-                      Row({ space: 6 }) {
-                        StatusDot({ tone: tool.enabled ? 'online' : 'muted' })
-                        Text(tool.name)
-                          .fontSize(15)
-                          .fontColor($r('app.color.text_primary'))
-                      }
-                      Text(`${tool.detail} · ${tool.permission}`)
-                        .fontSize(11)
-                        .fontColor($r('app.color.text_secondary'))
-                        .maxLines(1)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    }
-                    .alignItems(HorizontalAlign.Start)
-                    .layoutWeight(1)
-
-                    Button({ type: ButtonType.Circle }) {
-                      Image($r('app.media.ic_info'))
-                        .width(15)
-                        .height(15)
-                        .fillColor($r('app.color.text_muted'))
-                    }
-                    .width(32)
-                    .height(32)
-                    .backgroundColor(Color.Transparent)
-                    .accessibilityText('查看 MCP 权限详情')
-                    .onClick(() => this.onOpenMcp(tool.id))
-
-                    Toggle({ type: ToggleType.Switch, isOn: tool.enabled })
-                      .selectedColor($r('app.color.action_primary_bg'))
-                      .onChange((value: boolean) => {
-                        this.store.setMcpEnabled(tool.id, value);
-                        this.toast(`${tool.name} ${value ? '已启用' : '已停用'}`);
-                      })
-                  }
-                  .width('100%')
-                  .constraintSize({ minHeight: 56 })
-                  .padding({ left: 16, right: 14, top: 8, bottom: 8 })
-
-                  if (index < this.mcpTools().length - 1) {
-                    Row()
-                      .width('100%')
-                      .height(0.5)
-                      .backgroundColor($r('app.color.divider'))
-                      .margin({ left: 16 })
-                  }
-                }
-                .width('100%')
-              }, (tool: McpTool) => tool.id)
-
-              if (this.mcpTools().length === 0) {
-                Column({ space: 4 }) {
-                  Text('无匹配 MCP 服务')
-                    .fontSize(14)
-                    .fontColor($r('app.color.text_secondary'))
-                  Text('试试搜索 Filesystem / Mail / Git')
-                    .fontSize(11)
-                    .fontColor($r('app.color.text_muted'))
-                }
-                .width('100%')
-                .padding(24)
-              }
-            }
-            .width('100%')
-            .borderRadius(16)
-            .backgroundColor($r('app.color.bg_surface'))
-            .border({ width: 0.5, color: $r('app.color.border_subtle') })
-            .clip(true)
-
-            Row({ space: 6 }) {
-              Image($r('app.media.ic_terminal'))
-                .width(13)
-                .height(13)
-                .fillColor($r('app.color.text_muted'))
-              Text('MCP 开关实时同步到电脑端守护进程；外部 Server 需在电脑端本地配置')
-                .fontSize(10)
-                .fontColor($r('app.color.text_muted'))
-                .layoutWeight(1)
-            }
-            .width('100%')
-            .padding({ left: 2, top: 2 })
+            this.automationsTab()
           }
-
-          Row().height(12)
+          Row().height(20)
         }
         .width('100%')
-        .constraintSize({ maxWidth: Layout.listMax(this.breakpoint) })
-        .padding({ left: Layout.gutter(this.breakpoint), right: Layout.gutter(this.breakpoint) })
+        .padding({ left: Layout.gutter(this.breakpoint), right: Layout.gutter(this.breakpoint), top: 4 })
+        .constraintSize({ maxWidth: Layout.contentMax(this.breakpoint) })
+        .alignItems(HorizontalAlign.Start)
       }
-      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%')
-      .constraintSize({ maxWidth: Layout.listMax(this.breakpoint) })
+      .align(Alignment.Top)
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
     }
     .width('100%')
     .height('100%')
     .alignItems(HorizontalAlign.Center)
+    .backgroundColor($r('app.color.bg_canvas'))
   }
 }

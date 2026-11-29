@@ -9,7 +9,7 @@
 - 联系邮箱：hello@zhongbei.tech
 - 在线隐私政策地址：https://remoteagent.zhongbei.tech/privacy
 
-本政策适用于「随手派 RemoteAgent」HarmonyOS 主控端及相关电脑端守护进程。我们遵循最小必要原则：指令正文、文件内容、截图与电脑端日志均采用端到端加密；云中继只转发密文帧，不存储、不解密业务载荷。
+本政策适用于「随手派 RemoteAgent」HarmonyOS 手机端及电脑端 DeepSeek Harness 插件。我们遵循最小必要原则：指令正文、工具参数与执行结果均采用端到端加密；云中继只转发密文帧，不存储、不解密业务载荷。
 
 ## 二、我们处理的信息
 
