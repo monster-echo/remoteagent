@@ -158,7 +158,7 @@ jobs:
           node "$HVIGOR" assembleHap --mode module -p module=entry@default -p product=default --no-daemon
           node "$HVIGOR" assembleApp --mode project -p product=default --no-daemon
 
-      - name: Sign APP
+      - name: Sign APP and HAP
         env:
           KEYSTORE_PASS: ${{ secrets.HARMONY_KEYSTORE_PASSWORD }}
           KEY_PASS: ${{ secrets.HARMONY_KEY_PASSWORD }}
@@ -166,7 +166,9 @@ jobs:
         run: |
           set -euo pipefail
           UNSIGNED_APP=$(find build/outputs -name '*-unsigned.app' -type f | head -1)
+          UNSIGNED_HAP=$(find entry/build -name '*-unsigned.hap' -type f | head -1)
           test -n "$UNSIGNED_APP" || { echo "::error::unsigned APP not found"; find build -name '*.app' || true; exit 1; }
+          test -n "$UNSIGNED_HAP" || { echo "::error::unsigned HAP not found"; find entry/build -name '*.hap' || true; exit 1; }
           java -jar "$HOME/harmony-cli/$HAP_SIGN_TOOL" sign-app \
             -mode localSign \
             -keyAlias "$KEY_ALIAS" \
@@ -180,8 +182,21 @@ jobs:
             -outFile "/tmp/remoteagent-${{ steps.version.outputs.version }}.app" \
             -compatibleVersion 20 \
             -signCode 1
+          java -jar "$HOME/harmony-cli/$HAP_SIGN_TOOL" sign-app \
+            -mode localSign \
+            -keyAlias "$KEY_ALIAS" \
+            -keyPwd "$KEY_PASS" \
+            -appCertFile /tmp/remoteagent-sign/remoteagent.cer \
+            -profileFile /tmp/remoteagent-sign/remoteagent.p7b \
+            -inFile "$UNSIGNED_HAP" \
+            -signAlg SHA256withECDSA \
+            -keystoreFile /tmp/remoteagent-sign/remoteagent.p12 \
+            -keystorePwd "$KEYSTORE_PASS" \
+            -outFile "/tmp/remoteagent-${{ steps.version.outputs.version }}.hap" \
+            -compatibleVersion 20 \
+            -signCode 1
           rm -f /tmp/remoteagent-sign/remoteagent.p12 /tmp/remoteagent-sign/remoteagent.cer /tmp/remoteagent-sign/remoteagent.p7b
-          ls -lh "/tmp/remoteagent-${{ steps.version.outputs.version }}.app"
+          ls -lh "/tmp/remoteagent-${{ steps.version.outputs.version }}.app" "/tmp/remoteagent-${{ steps.version.outputs.version }}.hap"
 
       - name: Upload signed APP
         uses: actions/upload-artifact@v4
@@ -190,9 +205,18 @@ jobs:
           path: /tmp/remoteagent-${{ steps.version.outputs.version }}.app
           retention-days: 7
 
+      - name: Upload signed HAP
+        uses: actions/upload-artifact@v4
+        with:
+          name: remoteagent-signed-hap
+          path: /tmp/remoteagent-${{ steps.version.outputs.version }}.hap
+          retention-days: 7
+
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: /tmp/remoteagent-${{ steps.version.outputs.version }}.app
+          files: |
+            /tmp/remoteagent-${{ steps.version.outputs.version }}.app
+            /tmp/remoteagent-${{ steps.version.outputs.version }}.hap
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
