@@ -9,6 +9,7 @@ import { Composer } from '../components/Composer';
 import { LiveCapsule } from '../components/LiveCapsule';
 import { TabHeader } from '../components/NavHeader';
 import { TaskStreamCard } from '../components/TaskStreamCard';
+import { TaskPanel } from '../components/TaskPanel';
 
 /**
  * Tab 1「工作台」：选 DSH 工作区 → 输入任务 → 电脑端真实执行。
@@ -453,9 +454,14 @@ export struct DispatchView {
       Scroll() {
         Column({ space: 14 }) {
           this.workspaceBar()
+          if (this.store.bridgeState === 'online') {
+            TaskPanel({
+              onSend: (text: string) => this.onDispatchPrompt(text)
+            })
+          }
           this.taskArea()
           this.recentArea()
-          Row().height(8)
+          Row().height(14)
         }
         .width('100%')
         .padding({ left: Layout.gutter(this.breakpoint), right: Layout.gutter(this.breakpoint) })
@@ -465,20 +471,6 @@ export struct DispatchView {
       .width('100%')
       .scrollBar(BarState.Off)
       .edgeEffect(EdgeEffect.Spring)
-
-      Column() {
-        Composer({
-          placeholder: '交给电脑上的 DSH…',
-          onSend: (text: string) => this.onDispatchPrompt(text)
-        })
-      }
-      .width('100%')
-      .padding({
-        left: Layout.gutter(this.breakpoint),
-        right: Layout.gutter(this.breakpoint),
-        bottom: 8,
-        top: 6
-      })
     }
     .width('100%')
     .layoutWeight(1)

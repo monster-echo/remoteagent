@@ -215,6 +215,8 @@ RemoteAgent/
 - 版本：`Version 1.0.0 · 粤ICP备2026058800号-1A`
 
 
-## UI 评审
+## UI 评审与 2.0 设计
 
-见 [docs/ui-review-chatgpt.md](docs/ui-review-chatgpt.md)。
+2026-11-30 通过 OpenCLI ChatGPT 对 6 张真实截图做了独立评审（6.8/10），随后要求它停止评审、直接重新设计。原始意见见 [docs/ui-review-chatgpt.md](docs/ui-review-chatgpt.md)，2.0 设计规范与落地状态见 [docs/ui-redesign-chatgpt.md](docs/ui-redesign-chatgpt.md)。
+
+已落地 2.0 的核心：工作台首屏「大面积派发任务面板」、真实连接状态、审批语义、首启隐私、配对成功检查和设置分组。工作区项目/会话分层、搜索筛选、审批审计折叠和 DesignTokens 重构保留为后续。

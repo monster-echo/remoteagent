@@ -123,10 +123,11 @@ export struct TaskStreamCard {
     Column({ space: 14 }) {
       Row({ space: 8 }) {
         Text(this.task.title)
-          .fontSize(16)
+          .fontSize(15)
           .fontWeight(FontWeight.Bold)
+          .lineHeight(21)
           .fontColor($r('app.color.text_primary'))
-          .maxLines(1)
+          .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
           .onClick(() => this.onDetail())
